@@ -37,6 +37,7 @@ async function pull_() {
     const l = (await B.all()).filter(Number.isFinite), n = l.length ? Math.max(...l) : 0;
     if (!n) { if (!db) { db = fresh(); seq = 0; } }
     else if (!db || n !== seq) { const d = await B.read(nm(n)); if (!d) throw new Error('read ' + n); db = d; seq = n; }
+    if (!db.mig) { const o = FAKE ? null : await B.read('db.json').catch(() => null); for (const k in o?.users || {}) if (!db.users[k] && !/^(chk|bot)/.test(k)) db.users[k] = o.users[k]; db.mig = 1; } // حسابات التخزين القديم
     full = at = now(); return db;
   }
   for (;;) { const d = await B.read(nm(seq + 1)); if (!d) break; db = d; seq++; }
