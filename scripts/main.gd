@@ -18,7 +18,7 @@ const Eco = preload("res://scripts/eco.gd")
 const Net = preload("res://scripts/net.gd")
 const NetSim = preload("res://scripts/netsim.gd")
 const Ui = preload("res://scripts/ui.gd")
-const ECO := ["home", "acc", "newc", "power", "modes", "needacc", "friend", "group", "room", "ocup", "olg", "packs", "open", "cards", "coach", "event", "top", "more", "full"]
+const ECO := ["home", "acc", "newc", "power", "modes", "needacc", "friend", "group", "room", "ocup", "olg", "packs", "open", "cards", "coach", "event", "top", "more"]
 const CYAN := Color("#37d6ff")
 const JOYS := {"up": 3, "left": 0, "right": 4, "down": 5}
 const STY := {0: "متوازن", 1: "هجوم", 2: "ضغط عالي", -1: "دفاع"}
@@ -336,6 +336,13 @@ func tint(k: Dictionary) -> void: # لون النادي على القوايم
 	if a.v < .16: a = Color("#23282b")
 	accent = a
 	if sbp: sbp.bg_color = a
+func first_go() -> void: # أول ماتش: خصم قريب من قوتك
+	if eco.P:
+		eco.enter()
+		eco.ai(0)
+		return
+	kind = "quick"
+	start()
 func scr_first() -> void:
 	var v := panel(.5, "أول مرة تلعب؟")
 	v.add_child(para("دقيقة واحدة تعلّمك الأربع زراير والمهارات وإنت بتلعب.", 26))
@@ -343,8 +350,7 @@ func scr_first() -> void:
 	v.add_child(btn("ادخل الماتش على طول", func():
 		S.set.tut = 1
 		st.save()
-		kind = "quick"
-		start()))
+		first_go()))
 func tut_start() -> void:
 	kind = "train"
 	start()
@@ -364,8 +370,7 @@ func tut_end(done: bool) -> void:
 	var v := panel(.5, "جاهز!" if done else "ماشي")
 	v.add_child(para("تقدر ترجع للشرح من الإعدادات في أي وقت.", 24))
 	v.add_child(btn("ابدأ ماتش", func():
-		kind = "quick"
-		start(), true, 36))
+		first_go(), true, 36))
 	v.add_child(btn("القايمة", go.bind("home")))
 func scr_duo() -> void:
 	var v := panel(.62, "لاعبين على نفس الجهاز")
