@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="description" content="لعبة كورة 3D من المتصفح: وضع مدرب، نجم واحد، كأس ودوري، وتحديات يومية.">
+<meta name="theme-color" content="#0c1417">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="كورة 3D">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
+<title>مباراة كورة 3D</title>
+<style>
+html,body{margin:0;height:100%;background:#090f12;color:#fff;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;font-family:system-ui,"Segoe UI",Tahoma,sans-serif}
+#canvas{display:block;position:absolute;top:0;left:0;outline:none;-webkit-tap-highlight-color:transparent}
+#canvas.rot{left:100%!important;transform-origin:0 0;transform:rotate(90deg)}
+#load{position:fixed;inset:0;display:grid;place-content:center;gap:18px;text-align:center;background:linear-gradient(#0b1a14,#0d3a22 62%,#145a31 62.2%,#0f4a28);padding:24px}
+#load b{font-size:34px;line-height:1.1}
+#load p{margin:0;font-size:17px;color:#d5e2da}
+#bar{width:min(70vw,360px);height:12px;background:#0006;transform:skewX(-18deg);margin:auto}
+#bar i{display:block;height:100%;width:0;background:#ffd21f}
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0"></canvas>
+<div id="load"><b>الماتش بيجهز</b><div id="bar" dir="ltr"><i id="fill"></i></div><p id="msg">بنحمّل الملعب، حوالي 40 ميجا أول مرة</p></div>
+<script src="index.js"></script>
+<script>
+{
+  const load = document.getElementById('load'), fill = document.getElementById('fill'), msg = document.getElementById('msg');
+  const fail = e => { console.error(e); msg.textContent = 'اللعبة ما فتحتش على المتصفح ده. جرّب تقفل الصفحة وتفتحها تاني.'; };
+  addEventListener('gesturestart', e => e.preventDefault());
+  addEventListener('contextmenu', e => e.preventDefault());
+  const miss = Engine.getMissingFeatures({ threads: false }).filter(m => !/secure/i.test(m));
+  if (miss.length) fail(miss.join(' '));
+  else boot().catch(fail);
+
+  // شريط التحميل بيتحسب من عدد البايتات اللي وصلت
+  function get(url, add) {
+    return fetch(url).then(async r => {
+      if (!r.ok) throw new Error(url + ' ' + r.status);
+      const rd = r.body.getReader(), parts = []; let n = 0;
+      for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; add(value.length); }
+      const out = new Uint8Array(n); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out;
+    });
+  }
+  async function boot() {
+    const TOTAL = 39835253; let got = 0;
+    const add = n => { got += n; const p = Math.min(100, Math.round(got / TOTAL * 100)); fill.style.width = p + '%'; if (p >= 99) msg.textContent = 'ثواني والماتش يبدأ'; };
+    const text = new TextDecoder(), enc = new TextEncoder();
+    const wasm = get('index.wasm', add), scripts = get('game/scripts.json', add).then(u => JSON.parse(text.decode(u)));
+    const models = JSON.parse(text.decode(await get('game/models.json', add)));
+    const un64 = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
+    const data = await Promise.all(models.order.map(async ([k, f]) => {
+      if (!f) return un64(models.meshes[k]);
+      const u = await get(f, add); return f.endsWith('.wav') ? u.slice(44) : u;
+    }));
+    // ملف بيانات واحد زي اللي اللعبة بتقراه على الموبايل
+    const files = {}; let at = 0;
+    models.order.forEach(([k], i) => { at += -at & 3; files[k] = [at, data[i].length]; at += data[i].length; });
+    let head = enc.encode(JSON.stringify({ files, rig: models.rig })); const pad = -head.length & 3;
+    const bin = new Uint8Array(4 + head.length + pad + at); new DataView(bin.buffer).setUint32(0, head.length + pad, true);
+    bin.fill(32, 4, 4 + head.length + pad); bin.set(head, 4);
+    models.order.forEach(([k], i) => bin.set(data[i], 4 + head.length + pad + files[k][0]));
+    const voice = un64(JSON.parse(text.decode(await get('game/voice.json', add))).b64);
+    const clubs = false ? await get('game/clubs.json', add) : null;
+    const code = await wasm;
+    const real = window.fetch; window.fetch = (u, o) => /index\.wasm$/.test(String(u && u.url || u)) ? Promise.resolve(new Response(code, { headers: { 'Content-Type': 'application/wasm' } })) : real(u, o);
+    const engine = new Engine({ args: [], canvasResizePolicy: 2, executable: 'index', experimentalVK: true, focusCanvas: true, gdextensionLibs: [], fileSizes: {} });
+    await engine.init('index');
+    for (const f of await scripts) engine.copyToFS('/' + f.path, enc.encode(f.text).buffer);
+    engine.copyToFS('/assets/game.bin', bin.buffer);
+    engine.copyToFS('/assets/voice.bin', voice.buffer);
+    if (clubs) engine.copyToFS('/assets/clubs.json', clubs.buffer);
+    await engine.start({});
+    window.fetch = real; load.remove();
+  }
+}
+</script>
+</body>
+</html>

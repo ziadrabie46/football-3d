@@ -1,0 +1,8 @@
+assets
+scripts
+tools
+.github
+*.tscn
+*.godot
+*.cfg
+*.import

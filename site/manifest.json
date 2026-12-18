@@ -1,0 +1,19 @@
+{
+ "name": "مباراة كورة 3D",
+ "short_name": "كورة 3D",
+ "lang": "ar",
+ "dir": "rtl",
+ "start_url": "./",
+ "display": "fullscreen",
+ "orientation": "landscape",
+ "background_color": "#0c1417",
+ "theme_color": "#0c1417",
+ "icons": [
+  {
+   "src": "icon.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  }
+ ]
+}
