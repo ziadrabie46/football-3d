@@ -1508,10 +1508,6 @@ func on_up(k: String, f: Dictionary, sec: float) -> void:
 			var pw := clampf(sec / .95, .35 if ty != "" and k == "shoot" else .08, 1.0)
 			m.press(k, maxf(pw, .6) if ty == "power" else pw, ty)
 		return
-	if k == "run" and f.sit == "ball" and m.sit() == "ball" and sec < .17 and int(f.get("last", 0)) == 0: # دوسة سريعة: المهارة المناسبة للموقف
-		var n = m.skill("")
-		if n: tip(n, .8)
-		return
 	if k == "skill":
 		var n = m.skill("") if m.sit() == "ball" else m.flick("run", "left", {"x": 1.0, "z": 0.0})
 		if n: tip(n, .8)

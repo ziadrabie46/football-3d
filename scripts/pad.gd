@@ -75,7 +75,7 @@ func down(i: int, p: Vector2) -> void:
 		stick = Vector2.ZERO
 		return
 	if held(best): return
-	var f := {"k": best, "p": p, "t": Time.get_ticks_msec(), "sit": sit_now.call(), "used": false, "dir": "", "a": p, "at": Time.get_ticks_msec(), "last": 0, "far": 0.0}
+	var f := {"k": best, "p": p, "t": Time.get_ticks_msec(), "sit": sit_now.call(), "used": false, "dir": "", "h": [[Time.get_ticks_msec(), p]], "last": 0, "far": 0.0}
 	fin[i] = f
 	pressed.emit(best, f)
 
@@ -91,15 +91,13 @@ func move(i: int, p: Vector2) -> void:
 		return
 	var now := Time.get_ticks_msec()
 	if f.k == "run": # الزر مضغوط طول الوقت، والسحبة السريعة هي اللي بتتحسب
-		if now - f.at > 240:
-			f.a = p
-			f.at = now
-			return
-		var d: Vector2 = p - f.a
-		if d.length() > 28.0 * u and now - f.last > 380:
+		var h: Array = f.h # آخر ربع ثانية من مكان الصباع
+		while h.size() > 1 and now - h[1][0] > 240: h.pop_front()
+		var d: Vector2 = p - h[0][1]
+		h.append([now, p])
+		if d.length() > 24.0 * u and now - f.last > 380:
 			f.last = now
-			f.a = p
-			f.at = now
+			f.h = [[now, p]]
 			swiped.emit("run", dir4(d), d.normalized(), f)
 		return
 	if f.used: return
