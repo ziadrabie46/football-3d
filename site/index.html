@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>مباراة كورة 3D</title>
 <meta name="description" content="لعبة كورة 3D من المتصفح: وضع مدرب، نجم واحد، كأس ودوري، وتحديات يومية.">
 <meta name="theme-color" content="#0c1417">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -11,7 +12,6 @@
 <meta name="apple-mobile-web-app-title" content="كورة 3D">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
-<title>مباراة كورة 3D</title>
 <style>
 html,body{margin:0;height:100%;background:#090f12;color:#fff;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;font-family:system-ui,"Segoe UI",Tahoma,sans-serif}
 #canvas{display:block;position:absolute;top:0;left:0;outline:none;-webkit-tap-highlight-color:transparent}
@@ -47,7 +47,9 @@ html,body{margin:0;height:100%;background:#090f12;color:#fff;overflow:hidden;tou
     });
   }
   async function boot() {
-    const TOTAL = 39915423; let got = 0;
+    // النسخة الكاملة: ملف مقفول بيتفتح بالكود بس، والكود بيتحفظ على الجهاز
+    let key = null; if (true) { try { const h = new URLSearchParams(location.hash.slice(1)).get('k'); if (h) { localStorage.setItem('fb_k', h.toUpperCase()); history.replaceState(null, '', location.pathname); } key = localStorage.getItem('fb_k'); } catch {} }
+    const TOTAL = 39941872 + (key ? 3017071 : 0); let got = 0;
     const add = n => { got += n; const p = Math.min(100, Math.round(got / TOTAL * 100)); fill.style.width = p + '%'; if (p >= 99) msg.textContent = 'ثواني والماتش يبدأ'; };
     const text = new TextDecoder(), enc = new TextEncoder();
     const wasm = get('index.wasm', add), scripts = get('game/scripts.json', add).then(u => JSON.parse(text.decode(u)));
@@ -64,8 +66,14 @@ html,body{margin:0;height:100%;background:#090f12;color:#fff;overflow:hidden;tou
     const bin = new Uint8Array(4 + head.length + pad + at); new DataView(bin.buffer).setUint32(0, head.length + pad, true);
     bin.fill(32, 4, 4 + head.length + pad); bin.set(head, 4);
     models.order.forEach(([k], i) => bin.set(data[i], 4 + head.length + pad + files[k][0]));
-    const voice = un64(JSON.parse(text.decode(await get('game/voice.json', add))).b64);
-    const clubs = false ? await get('game/clubs.json', add) : null;
+    let clubs = false ? await get('game/clubs.json', add) : null, voice = null;
+    if (key) try {
+      const f = await get('game/full.bin', add), b = await crypto.subtle.importKey('raw', enc.encode(key), 'PBKDF2', false, ['deriveKey']);
+      const k = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: f.slice(0, 16), iterations: 200000, hash: 'SHA-256' }, b, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+      const o = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: f.slice(16, 28) }, k, f.slice(28))), n = new DataView(o.buffer).getUint32(0, true);
+      clubs = o.slice(4, 4 + n); voice = o.slice(4 + n);
+    } catch (e) { console.warn('full', e); clubs = null; localStorage.removeItem('fb_k'); localStorage.setItem('fb_bad', '1'); }
+    if (!voice) voice = un64(JSON.parse(text.decode(await get('game/voice.json', add))).b64);
     const code = await wasm;
     const real = window.fetch; window.fetch = (u, o) => /index\.wasm$/.test(String(u && u.url || u)) ? Promise.resolve(new Response(code, { headers: { 'Content-Type': 'application/wasm' } })) : real(u, o);
     const engine = new Engine({ args: [], canvasResizePolicy: 2, executable: 'index', experimentalVK: true, focusCanvas: true, gdextensionLibs: [], fileSizes: {} });

@@ -462,31 +462,172 @@ func lg_end(a: int, b: int) -> String:
 	return "الدوري: لعبت %d من 7" % lg.slots[lgi].res.size()
 
 # ---------- الشاشات
-func head(v: VBoxContainer) -> void:
-	var f := func(t: String, s: String, c: Color) -> VBoxContainer:
-		var b := VBoxContainer.new()
-		b.add_theme_constant_override("separation", -4)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.add_child(M.text(t, 18, GRY))
-		b.add_child(M.text(s, 30, c, true))
-		return b
-	v.add_child(M.row([M.crest(M.S.me, 58), f.call(str(S.acc.u), D.CLUBS[M.S.me].s, Color.WHITE), f.call("قوة فريقك", str(power()), YEL), f.call("عملاتك", str(int(P.co)), YEL)]))
-func big(t: String, s: String, f: Callable, main := false) -> Button: # زرار بسطر شرح
-	var b: Button = M.btn("", f, main)
-	b.custom_minimum_size.y = 88
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", -2)
-	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_child(M.text(t, 27, M.DARK if main else Color.WHITE, true))
-	var l: Label = M.para(s, 18, Color("#3a3210") if main else GRY)
-	v.add_child(l)
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(v)
-	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	v.offset_left = 10
-	v.offset_right = -10
+const Ui = preload("res://scripts/ui.gd")
+const PCard = preload("res://scripts/pcard.gd")
+const NAV := [["home", "الرئيسية", "home"], ["line", "التشكيلة", "shirt"], ["cards", "لاعيبتي", "cards"], ["packs", "البكجات", "pack"], ["event", "الفعاليات", "gift"], ["more", "المزيد", "more"]]
+var ptx := {} # صور الوشوش
+var pq := []
+var snapping := false
+func tk(t: String, s: String, i: String, f: Callable, o := {}) -> Button: return Ui.tkt(M, t, s, i, f, o)
+func face(b: Control, p: Dictionary, c: int) -> void: # صورة وش اللاعب، بتتصوّر مرة واحدة
+	var kt := Store.kit(c, "g" if p.pos == "GK" else "h")
+	var k := str(hash(str([p.look, p.get("id", 0), kt])))
+	if ptx.has(k):
+		b.tex = ptx[k]
+		return
+	if DisplayServer.get_name() == "headless": return
+	pq.append([k, weakref(b), p, kt])
+	if not snapping: shoot_faces()
+func shoot_faces() -> void:
+	snapping = true
+	while pq.size():
+		var q: Array = pq.pop_front()
+		var b: Variant = q[1].get_ref()
+		if not b or not is_instance_valid(b): continue
+		if not ptx.has(q[0]):
+			if M.G:
+				await get_tree().create_timer(.5).timeout
+				continue
+			M.view.pose_face(M.view.look(q[2], q[3], M.BOOT[0]))
+			await RenderingServer.frame_post_draw
+			var im: Image = M.view.pv.get_texture().get_image()
+			if im:
+				im.convert(Image.FORMAT_RGBA8)
+				if ptx.size() > 400: ptx.clear()
+				ptx[q[0]] = ImageTexture.create_from_image(im)
+		if is_instance_valid(b) and ptx.has(q[0]):
+			b.tex = ptx[q[0]]
+			b.queue_redraw()
+	if M.view.pm: M.view.pm.s.visible = false
+	snapping = false
+func pcard(k: String, p: Dictionary, o: int, up := 0, w := 150.0, tag := "") -> Button:
+	var b := PCard.new()
+	b.M = M
+	b.p = p
+	b.o = o
+	b.t = tier(k)
+	b.up = up
+	b.tag = tag
+	b.custom_minimum_size = Vector2(w, w * 1.42)
+	if not k.begins_with("y/"): b.cr = cr0[int(k.split("/")[0])]
+	face(b, p, M.S.me)
 	return b
-func back(v: VBoxContainer, to := "home") -> void: v.add_child(M.btn("رجوع", M.go.bind(to), false, 24))
+func chip(i: String, s: String, f = null) -> Button: # رقم مع رسمة في الشريط اللي فوق
+	var b: Button = M.btn(s, f if f is Callable else func(): pass, false, 28)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b.custom_minimum_size = Vector2(0, 56)
+	for k in ["normal", "hover", "pressed"]:
+		var x := Ui.box(Color(0, 0, 0, .28), 28)
+		x.content_margin_left = 20
+		x.content_margin_right = 58
+		b.add_theme_stylebox_override(k, x)
+	for k in ["font_color", "font_hover_color", "font_pressed_color"]: b.add_theme_color_override(k, Color.WHITE)
+	b.draw.connect(func(): Ui.icon(b, i, Vector2(b.size.x - 30, b.size.y * .5), 16, Ui.YEL))
+	return b
+func shell(title: String, at: String, back_ := "", w := 1.0) -> VBoxContainer: # شريط فوق، وقايمة تحت ثابتة، والباقي في النص
+	M.clear()
+	M.paper = false
+	var top := PanelContainer.new()
+	var tb := Ui.box(M.accent, 0)
+	tb.set_content_margin_all(8)
+	tb.content_margin_left = 18
+	tb.content_margin_right = 18
+	tb.border_width_bottom = 4
+	tb.border_color = Color(1, 1, 1, .22)
+	top.add_theme_stylebox_override("panel", tb)
+	M.root.add_child(top)
+	top.anchor_right = 1.0
+	var r: HBoxContainer = M.row([])
+	top.add_child(r)
+	if back_ != "":
+		var b := chip("back", "رجوع", M.go.bind(back_))
+		r.add_child(b)
+		r.add_child(M.text("  " + title, 32, Color.WHITE, true))
+	else:
+		r.add_child(M.crest(M.S.me, 60))
+		var v := VBoxContainer.new()
+		v.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.add_theme_constant_override("separation", -6)
+		for q in [[str(S.acc.u) if title == "" else title, 27, Color.WHITE], [rname() + "، " + D.CLUBS[M.S.me].n, 18, Color(1, 1, 1, .8)]]:
+			var l: Label = M.text(q[0], q[1], q[2], q[1] > 20)
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			v.add_child(l)
+		r.add_child(v)
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r.add_child(sp)
+	r.add_child(chip("bolt", "القوة %d" % power(), M.go.bind("power")))
+	r.add_child(chip("coin", str(int(P.co)), M.go.bind("packs")))
+	M.paper = true
+	var nav := PanelContainer.new()
+	var nb := Ui.box(Ui.PAPER, 0)
+	nb.set_content_margin_all(6)
+	nb.border_width_top = 3
+	nb.border_color = Color("#cfcab6")
+	nav.add_theme_stylebox_override("panel", nb)
+	M.root.add_child(nav)
+	nav.anchor_right = 1.0
+	nav.anchor_top = 1.0
+	nav.anchor_bottom = 1.0
+	nav.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var nr: HBoxContainer = M.row([])
+	nav.add_child(nr)
+	for q in NAV:
+		var on: bool = q[0] == at
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size.y = 76
+		for k in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(k, Ui.box(M.accent if on else Color(0, 0, 0, 0), 14))
+		var c := Color.WHITE if on else Ui.INK
+		var n: int = news() if q[0] == "event" else (int(P.fr[0]) + int(P.fr[1]) + int(P.fr[2]) if q[0] == "packs" else 0)
+		b.draw.connect(func():
+			Ui.icon(b, q[2], Vector2(b.size.x * .5, 27), 17 if q[2] != "pack" else 15, c)
+			b.draw_string(M.bold, Vector2(0, 66), q[1], HORIZONTAL_ALIGNMENT_CENTER, b.size.x, 20, c)
+			if n > 0:
+				b.draw_circle(Vector2(b.size.x * .5 + 30, 16), 12, Color("#d8322a"))
+				b.draw_string(M.bold, Vector2(b.size.x * .5 + 18, 22), str(n), HORIZONTAL_ALIGNMENT_CENTER, 24, 16, Color.WHITE))
+		b.pressed.connect(to_.bind(q[0]))
+		nr.add_child(b)
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	M.root.add_child(sc)
+	sc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	sc.anchor_left = 1.0 - w if w < 1.0 else 0.0 # ناحية اليمين، واللاعيبة باينين على الشمال
+	sc.offset_top = 92
+	sc.offset_bottom = -98
+	sc.offset_left = 18
+	sc.offset_right = -18
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation", 14)
+	sc.add_child(v)
+	var pad := Control.new()
+	pad.custom_minimum_size.y = 2
+	v.add_child(pad)
+	return v
+func to_(k: String) -> void:
+	if k == "line": M.open_line(M.S.me)
+	else: M.go(k)
+func sheet(v: VBoxContainer) -> VBoxContainer: # ورقة فاتحة جوه الشاشة
+	var p := PanelContainer.new()
+	v.add_child(p)
+	var x := VBoxContainer.new()
+	x.add_theme_constant_override("separation", 10)
+	p.add_child(x)
+	return x
+func cols(a: Array) -> HBoxContainer:
+	var r: HBoxContainer = M.row(a)
+	r.add_theme_constant_override("separation", 14)
+	return r
+func head2(s: String) -> Label: # عنوان فوق الملعب مباشرة
+	M.paper = false
+	var l: Label = M.text(s, 26, Color.WHITE, true)
+	M.paper = true
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	l.add_theme_constant_override("outline_size", 8)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, .55))
+	return l
 func scr_acc() -> void:
 	var v: VBoxContainer = M.panel(.56, "كورة 3D")
 	v.add_child(M.tabs([[true, "حساب جديد"], [false, "عندي حساب"]], form.new, func(x):
@@ -508,31 +649,42 @@ func scr_acc() -> void:
 	v.add_child(M.para("اكتب باسورد مش مستخدمه في حتة تانية. مفيش إيميل، فلو نسيته مش هينفع يرجع." if form.new else "ادخل بنفس الاسم والباسورد من أي جهاز وهتلاقي فريقك.", 19))
 	if srv == "": v.add_child(M.para("النسخة دي من غير سيرفر: حسابك هيتحفظ على الجهاز ده بس، والأونلاين مش شغال فيها.", 19, YEL))
 func scr_newc() -> void:
-	var v: VBoxContainer = M.panel(.8, "اختار ناديك")
+	var v: VBoxContainer = M.panel(.9, "اختار ناديك")
 	v.add_child(M.para("هتبدأ بطقم النادي و4 من لاعيبته ومعاهم ناشئين، وتجمع النجوم بالعملات والبكجات.", 22))
 	var g := GridContainer.new()
-	g.columns = 4
+	g.columns = 5 if D.CLUBS.size() > 10 else 4
+	for k in ["h_separation", "v_separation"]: g.add_theme_constant_override(k, 10)
 	for i in D.CLUBS.size():
 		var b: Button = M.btn("", func():
 			new_club(i)
 			M.go("power"))
-		b.custom_minimum_size.y = 110
+		b.custom_minimum_size.y = 128
 		var x := VBoxContainer.new()
 		x.alignment = BoxContainer.ALIGNMENT_CENTER
 		x.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		x.add_child(M.crest(i, 58))
-		x.add_child(M.text(D.CLUBS[i].n, 19, Color.WHITE, true))
+		x.add_child(M.crest(i, 70))
+		x.add_child(M.text(D.CLUBS[i].n, 20, Color.WHITE, true))
 		b.add_child(x)
 		x.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		g.add_child(b)
 	v.add_child(g)
 func scr_power() -> void:
-	var v: VBoxContainer = M.panel(.46, "فريقك جاهز", 1)
-	v.add_child(M.text("قوتك دلوقتي", 24, GRY))
-	v.add_child(M.text(str(power()), 110, YEL, true))
-	v.add_child(M.para("الرقم ده متوسط قوة الـ11 الأساسيين. كل لاعب أحسن تجيبه أو مدرب تتعاقد معاه بيرفعه.", 22))
-	v.add_child(M.para("معاك 2000 عملة وبكج هدية.", 24, Color.WHITE))
-	v.add_child(M.btn("افتح البكج الهدية", func(): open_pack(0), true, 32))
+	enter()
+	var v := shell("قوة فريقك", "", "home", .52)
+	var x := sheet(v)
+	x.add_child(M.text(str(power()), 120, Color("#111111"), true))
+	x.add_child(M.para("ده متوسط قوة الـ11 الأساسيين. كل لاعب أحسن تجيبه أو مدرب تتعاقد معاه بيرفعه.", 22))
+	var fr := int(P.fr[0])
+	if fr > 0: v.add_child(tk("افتح البكج الهدية", "3 لاعيبة جداد لفريقك", "pack", func(): open_pack(0), {"hot": true, "pack": 0}))
+	v.add_child(cols([tk("أحسن تشكيلة", "نرتبها لك", "shirt", func():
+		best()
+		build()
+		touch()
+		M.open_line(M.S.me)), tk("المدربين", "خطة وقدرات زيادة", "coach", M.go.bind("coach"))]))
+func rname() -> String:
+	var s: String = RKN[0][0]
+	for r in RKN: if int(rk.rp) >= r[1]: s = r[0]
+	return s
 func scr_home() -> void:
 	if not S.acc is Dictionary:
 		M.go("acc")
@@ -544,35 +696,27 @@ func scr_home() -> void:
 	var lh := hash(str(Store.lu.get(str(M.S.me))))
 	if has_meta("lh") and get_meta("lh") != lh: touch()
 	set_meta("lh", lh)
-	var v: VBoxContainer = M.panel(.47, "", 1)
-	head(v)
-	v.add_child(big("العب", "دوري، بطولة، تنافسي، مع صاحبك، أو ضد الكمبيوتر", M.go.bind("modes"), true))
-	v.add_child(M.row([big("فريقي", "التشكيلة والتبديل", func(): M.open_line(M.S.me)), big("لاعيبتي", "%d لاعب" % P.cards.size(), M.go.bind("cards"))]))
-	var fr := int(P.fr[0]) + int(P.fr[1]) + int(P.fr[2])
-	v.add_child(M.row([big("البكجات", "معاك %d هدية" % fr if fr else "هات لاعيبة جديدة", M.go.bind("packs")), big("المدربين", coaches()[int(P.ca)][0] if int(P.ca) >= 0 else "اتعاقد مع مدرب", M.go.bind("coach"))]))
-	var n := news()
-	v.add_child(M.row([big("الفعاليات", "%d هدية مستنياك" % n if n else "مهام وهدايا", M.go.bind("event"), n > 0), big("الترتيب", "رتبتك: %s" % rname(), M.go.bind("top"))]))
-	v.add_child(M.row([M.btn("أوضاع تانية", M.go.bind("more"), false, 23), M.btn("الإعدادات", M.go.bind("settings"), false, 23)]))
-func rname() -> String:
-	var s: String = RKN[0][0]
-	for r in RKN: if int(rk.rp) >= r[1]: s = r[0]
-	return s
+	days()
+	var v := shell("", "home", "", .57)
+	v.add_child(tk("العب", "تنافسي، جماعي، بطولة، أو ضد الكمبيوتر", "ball", M.go.bind("modes"), {"hot": true, "h": 148, "z": 46}))
+	v.add_child(cols([tk("مع صاحبك", "1 ضد 1 بكود", "vs", M.go.bind("friend" if online() else "needacc"), {"post": true, "h": 160, "z": 25}), tk("الدوري", "7 ماتشات وجوايز", "table", M.go.bind("olg"), {"post": true, "h": 160, "z": 25}), tk("قمة اليوم", "كسّبها تاخد بكج" if int(P.qe) != day() else "ارجع بكرة", "cup", day_match, {"post": true, "h": 160, "z": 25})]))
+	var w: Array = WEEK[week() % 4]
+	var wn := mini(w[3], int(P.w.n.get(w[2], 0)))
+	v.add_child(tk(w[0], "%s: %d من %d. الجايزة 2500 عملة وبكج النجوم" % [w[1], wn, w[3]], "gift", M.go.bind("event"), {"prog": float(wn) / w[3], "badge": news(), "h": 112, "z": 25}))
 func scr_modes() -> void:
 	enter()
-	var v: VBoxContainer = M.panel(.86, "هتلعب إيه؟")
-	var on := online()
-	var lk := func(f: Callable) -> Callable: return f if on else func(): M.go("needacc")
-	v.add_child(M.row([big("تنافسي أونلاين", "ضد لاعب حقيقي، وكل فوز يرفع رتبتك", lk.call(func(): rank_q()), true), big("1 ضد 1 مع صاحبك", "اعمل أوضة وابعتله الكود", lk.call(M.go.bind("friend")))]))
-	v.add_child(M.row([big("جماعي 2 ضد 2", "كل واحد يلعب ماتش، ومجموع الأهداف يحسم", lk.call(M.go.bind("group"))), big("دوري أونلاين", "8 فرق، 7 ماتشات، وجوايز للأوائل", M.go.bind("olg"))]))
-	v.add_child(M.row([big("بطولة أونلاين", "3 ماتشات خروج مغلوب لحد الكاس", M.go.bind("ocup")), big("قمة اليوم", "كسّبها تاخد بكج هدية" if int(P.qe) != day() else "كسبتها النهارده، ارجع بكرة", day_match)]))
-	v.add_child(M.text("ضد الكمبيوتر", 24, GRY, true))
-	v.add_child(M.row(range(4).map(func(i): return big(D.DIFF[i].n, "%d عملة للفوز" % [250, 400, 600, 850][i], ai.bind(i)))))
-	back(v)
+	var v := shell("هتلعب إيه؟", "home", "home")
+	var lk := func(f: Callable) -> Callable: return f if online() else func(): M.go("needacc")
+	v.add_child(head2("أونلاين"))
+	v.add_child(cols([tk("تنافسي", "لاعب حقيقي، وكل فوز يرفع رتبتك", "medal", lk.call(func(): rank_q()), {"post": true, "h": 206, "hot": true}), tk("1 ضد 1", "أوضة بكود مع صاحبك", "vs", lk.call(M.go.bind("friend")), {"post": true, "h": 206}), tk("جماعي 2 ضد 2", "مجموع الأهداف يحسم", "four", lk.call(M.go.bind("group")), {"post": true, "h": 206}), tk("الدوري", "8 فرق و7 ماتشات", "table", M.go.bind("olg"), {"post": true, "h": 206}), tk("البطولة", "3 ماتشات لحد الكاس", "cup", M.go.bind("ocup"), {"post": true, "h": 206})]))
+	v.add_child(head2("ضد الكمبيوتر"))
+	v.add_child(cols(range(4).map(func(i): return tk(D.DIFF[i].n, "%d عملة للفوز" % [250, 400, 600, 850][i], "bot", ai.bind(i), {"hue": [Color("#2f8f4e"), Color("#b7791f"), Color("#c2451e"), Color("#6b2fa0")][i]}))))
+	v.add_child(tk("قمة اليوم", "كسّبها تاخد بكج هدية" if int(P.qe) != day() else "كسبتها النهارده، ارجع بكرة", "clock", day_match, {"h": 84}))
 func scr_needacc() -> void:
-	var v: VBoxContainer = M.panel(.5, "محتاج حساب أونلاين")
-	v.add_child(M.para("النسخة دي شغالة من غير سيرفر. افتح اللعبة من موقعها أو من تطبيق الآيفون وسجّل هناك." if srv == "" else "سجّل خروج وادخل تاني والنت شغال.", 24))
-	back(v, "modes")
+	var v := shell("محتاج حساب أونلاين", "home", "modes")
+	sheet(v).add_child(M.para("النسخة دي شغالة من غير سيرفر. افتح اللعبة من موقعها أو من تطبيق الآيفون وسجّل هناك." if srv == "" else "سجّل خروج وادخل تاني والنت شغال.", 24))
 func day_match() -> void:
+	enter()
 	var l := range(base.size()).filter(func(i): return i != M.S.me)
 	wipe_()
 	play({"m": "day", "diff": 1, "op": even(l[day() % l.size()], power() + 4), "t": "قمة اليوم"})
@@ -585,7 +729,7 @@ func rank_q() -> void:
 func rank_ai() -> void:
 	M.net.stop()
 	api({"a": "rivals", "n": 5}, func(r):
-		var l: Array = r.get("l", [])
+		var l: Array = r.get("l", []).filter(func(x): return x.sq is Dictionary)
 		var d := diff()
 		if l.is_empty():
 			play({"m": "rank", "diff": d, "op": botm(randi(), 2), "t": "تنافسي"})
@@ -598,20 +742,20 @@ func join_row(v: VBoxContainer, f: Callable) -> void:
 	e.placeholder_text = "اكتب الكود"
 	v.add_child(M.row([e, M.btn("ادخل", func(): if str(c.c).strip_edges().length() == 5: f.call(str(c.c).strip_edges().to_upper()))]))
 func scr_friend() -> void:
-	var v: VBoxContainer = M.panel(.56, "1 ضد 1 مع صاحبك")
-	if M.net.info != "": v.add_child(M.para(M.net.info, 23, YEL))
-	v.add_child(big("اعمل أوضة", "هيطلعلك كود من 5 حروف تبعته لصاحبك", func(): mk_room(1), true))
-	v.add_child(M.text("أو معاك كود؟", 22, GRY))
-	join_row(v, func(c): jn_room(c))
-	v.add_child(M.para("كل واحد بيلعب بفريقه اللي جمعه. ودي، من غير تأثير على رتبتك.", 20))
-	back(v, "modes")
+	var v := shell("1 ضد 1 مع صاحبك", "home", "modes")
+	if M.net.info != "": sheet(v).add_child(M.para(M.net.info, 24, YEL))
+	v.add_child(tk("اعمل أوضة", "هيطلعلك كود من 5 حروف تبعته لصاحبك", "vs", func(): mk_room(1), {"hot": true, "h": 130, "z": 34}))
+	var x := sheet(v)
+	x.add_child(M.text("معاك كود من صاحبك؟", 24, GRY, true))
+	join_row(x, func(c): jn_room(c))
+	x.add_child(M.para("كل واحد بيلعب بفريقه اللي جمعه. ودي، من غير تأثير على رتبتك.", 20))
 func scr_group() -> void:
-	var v: VBoxContainer = M.panel(.56, "جماعي 2 ضد 2")
-	if M.net.info != "": v.add_child(M.para(M.net.info, 23, YEL))
-	v.add_child(M.para("4 لاعيبة في أوضة واحدة. أول اتنين فريق، وتاني اتنين فريق. بيتلعب ماتشين في نفس الوقت، والفريق اللي مجموع أهدافه أكتر يكسب.", 21))
-	v.add_child(big("اعمل أوضة", "ابعت الكود لـ3 صحابك", func(): mk_room(2), true))
-	join_row(v, func(c): jn_room(c))
-	back(v, "modes")
+	var v := shell("جماعي 2 ضد 2", "home", "modes")
+	if M.net.info != "": sheet(v).add_child(M.para(M.net.info, 24, YEL))
+	v.add_child(tk("اعمل أوضة", "ابعت الكود لـ3 صحابك", "four", func(): mk_room(2), {"hot": true, "h": 120, "z": 32}))
+	var x := sheet(v)
+	x.add_child(M.para("4 لاعيبة في أوضة واحدة. أول اتنين فريق، وتاني اتنين فريق. بيتلعب ماتشين في نفس الوقت، والفريق اللي مجموع أهدافه أكتر يكسب.", 21))
+	join_row(x, func(c): jn_room(c))
 func mk_room(t: int) -> void:
 	M.net.stop()
 	M.net.room = {"type": t}
@@ -627,14 +771,14 @@ func scr_room() -> void:
 	var v: VBoxContainer = M.panel(.56, "تنافسي" if R.get("rank") else "الأوضة")
 	if M.net.info != "":
 		v.add_child(M.para(M.net.info, 26, YEL))
-		back(v, "modes")
+		v.add_child(M.btn("رجوع", M.go.bind("modes"), true, 26))
 		return
 	if R.get("rank"):
 		v.add_child(M.para("بندوّرلك على لاعب حقيقي. لو مفيش حد فاتح دلوقتي، العب ضد فريق لاعب تاني والكمبيوتر هو اللي بيحركه، وبنقط أقل.", 23))
 		v.add_child(M.btn("العب ضد فريق لاعب تاني", rank_ai, true, 28))
 	elif R.has("l"):
 		v.add_child(M.text("كود الأوضة", 22, GRY))
-		v.add_child(M.text(str(R.code), 72, YEL, true))
+		v.add_child(M.text(str(R.code), 84, Color("#111111"), true))
 		var T := int(R.type) == 2
 		for i in (4 if T else 2):
 			v.add_child(M.text(("%s: " % ("الفريق الأول" if i < 2 else "الفريق التاني") if T else "") + (str(R.l[i]) if i < R.l.size() else "مستنيين لاعب"), 25, Color.WHITE if i < R.l.size() else GRY, i < R.l.size()))
@@ -645,11 +789,9 @@ func scr_room() -> void:
 		M.go("modes")))
 func scr_ocup() -> void:
 	enter()
-	var v: VBoxContainer = M.panel(.56, "بطولة أونلاين")
+	var v := shell("بطولة أونلاين", "home", "modes")
 	if P.cup == null:
-		v.add_child(M.para("3 ماتشات خروج مغلوب ضد فرق لاعيبة تانية، والكمبيوتر بيحركها. لو مفيش لاعيبة كفاية بنكمّل بأندية اللعبة.", 22))
-		v.add_child(M.para("الجوايز: 500 ثم 1000 ثم 2500 عملة وبكج المحترفين.", 22, Color.WHITE))
-		v.add_child(M.btn("اشترك بـ300 عملة", func():
+		v.add_child(tk("اشترك بـ300 عملة", "3 ماتشات خروج مغلوب ضد فرق لاعيبة تانية والكمبيوتر بيحركها", "cup", func():
 			if int(P.co) < 300: return
 			P.co = int(P.co) - 300
 			api({"a": "rivals", "n": 3}, func(r):
@@ -658,16 +800,18 @@ func scr_ocup() -> void:
 				l.sort_custom(func(a, b): return int(a.sq.o if a.has("sq") else 0) < int(b.sq.o if b.has("sq") else 0))
 				P.cup = {"r": 0, "l": l}
 				touch()
-				M.go("ocup")), int(P.co) >= 300, 28))
+				M.go("ocup")), {"hot": true, "h": 130, "z": 32, "off": int(P.co) < 300}))
+		v.add_child(cols([tk("ربع النهائي", "500 عملة", "coin", func(): pass), tk("نصف النهائي", "1000 عملة", "coin", func(): pass), tk("الكاس", "2500 عملة وبكج", "cup", func(): pass)]))
 	else:
 		var r := int(P.cup.r)
-		for i in 3:
+		v.add_child(cols(range(3).map(func(i):
 			var x: Dictionary = P.cup.l[i]
-			v.add_child(M.text("%s: %s%s" % [Store.RN[i], x.n + "، " + x.sq.n if x.has("sq") else D.CLUBS[bot(int(x.bot))].n, "  (كسبت)" if i < r else ""], 25, YEL if i == r else (GRY if i < r else Color.WHITE), i == r))
-		v.add_child(M.btn("العب " + Store.RN[r], func():
-			var x: Dictionary = P.cup.l[r]
-			play({"m": "cup", "diff": clampi(diff() + r - 1, 0, 3), "ko": true, "op": foe(x.sq) if x.has("sq") else botm(int(x.bot), r * 2 - 1), "t": "بطولة أونلاين، " + Store.RN[r]}), true, 30))
-	back(v, "modes")
+			return tk(x.n if x.has("sq") else D.CLUBS[bot(int(x.bot))].n, Store.RN[i] + ("، كسبته" if i < r else ""), "cup" if i == 2 else "vs", func(): if i == r: cup_go(), {"post": true, "h": 220, "hot": i == r, "off": i < r}))))
+		v.add_child(tk("العب " + Store.RN[r], "لو خسرت تخرج من البطولة", "ball", cup_go, {"hot": true, "h": 120, "z": 32}))
+func cup_go() -> void:
+	var r := int(P.cup.r)
+	var x: Dictionary = P.cup.l[r]
+	play({"m": "cup", "diff": clampi(diff() + r - 1, 0, 3), "ko": true, "op": foe(x.sq) if x.has("sq") else botm(int(x.bot), r * 2 - 1), "t": "بطولة أونلاين، " + Store.RN[r]})
 func lg_load(d: Dictionary) -> void:
 	busy = true
 	api(d, func(r):
@@ -707,138 +851,175 @@ func lg_table() -> Array:
 		T.append(t)
 	T.sort_custom(func(a, b): return a.t > b.t if a.t != b.t else (a.g > b.g if a.g != b.g else a.i < b.i))
 	return T
+func line_row(a: Array, w: Array, me: bool) -> PanelContainer: # صف جدول
+	var p := PanelContainer.new()
+	var x := Ui.box(M.accent if me else Color(0, 0, 0, 0), 8)
+	x.content_margin_left = 12
+	x.content_margin_right = 12
+	x.content_margin_top = 3
+	x.content_margin_bottom = 3
+	p.add_theme_stylebox_override("panel", x)
+	var r: HBoxContainer = M.row([])
+	M.paper = not me
+	for i in a.size():
+		var l: Label = M.text(str(a[i]), 21, Color.WHITE, me or i == 1)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.size_flags_stretch_ratio = w[i]
+		l.clip_text = true
+		if i == 1: l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		r.add_child(l)
+	M.paper = true
+	p.add_child(r)
+	return p
 func scr_olg() -> void:
 	enter()
-	var v: VBoxContainer = M.panel(.76, "دوري أونلاين")
+	var v := shell("دوري أونلاين", "home", "modes")
 	if P.lg is Dictionary and lg == null:
 		if P.lg.get("loc"): lg = P.lg
 		elif not busy: lg_load({"a": "lgg", "id": P.lg.id})
-	if msg != "": v.add_child(M.para(msg, 22, YEL))
+	if msg != "": sheet(v).add_child(M.para(msg, 22, YEL))
 	if lg == null:
-		if busy: v.add_child(M.para("بنحمّل الدوري", 24))
-		else:
-			v.add_child(M.para("8 أماكن، وكل واحد يلعب 7 ماتشات ضد فرق الباقيين والكمبيوتر بيحركها. الأماكن الفاضية بتتملي بأندية اللعبة.", 22))
-			v.add_child(M.para("الجوايز: الأول 4000 عملة وبكج النجوم، التاني 2000، التالت 1000.", 22, Color.WHITE))
-			if online():
-				v.add_child(big("ادخل دوري مفتوح", "مع أي لاعيبة تانية", func(): lg_load({"a": "lgj"}), true))
-				v.add_child(M.btn("اعمل دوري لصحابي بكود", func(): lg_load({"a": "lgj", "mk": 1}), false, 25))
-				join_row(v, func(c): lg_load({"a": "lgj", "code": c}))
-			else: v.add_child(M.btn("ابدأ الدوري", lg_local, true, 30))
-		back(v, "modes")
+		if busy:
+			sheet(v).add_child(M.para("بنحمّل الدوري", 24))
+			return
+		if online():
+			v.add_child(tk("ادخل دوري مفتوح", "8 أماكن و7 ماتشات ضد فرق الباقيين والكمبيوتر بيحركها", "table", func(): lg_load({"a": "lgj"}), {"hot": true, "h": 124, "z": 32}))
+			v.add_child(tk("دوري لصحابي", "هيطلع كود تبعته ليهم", "four", func(): lg_load({"a": "lgj", "mk": 1})))
+			var x := sheet(v)
+			join_row(x, func(c): lg_load({"a": "lgj", "code": c}))
+			x.add_child(M.para("الأول 4000 عملة وبكج النجوم، التاني 2000، التالت 1000. الأماكن الفاضية بتتملي بأندية اللعبة.", 20))
+		else: v.add_child(tk("ابدأ الدوري", "7 ماتشات، والأول ياخد 4000 عملة وبكج النجوم", "table", lg_local, {"hot": true, "h": 124, "z": 32}))
 		return
-	if lg.get("priv"): v.add_child(M.text("كود الدوري: %s" % lg.id, 28, YEL, true))
 	var mine: Dictionary = lg.slots[lgi].res
 	var T := lg_table()
-	for k in 8:
-		var t: Dictionary = T[k]
-		v.add_child(M.row(["%d" % (k + 1), t.n, "لعب %d" % t.p, "فرق %d" % t.g, "%d نقطة" % t.t].map(func(x):
-			var l: Label = M.text(x, 21, YEL if t.i == lgi else Color.WHITE, t.i == lgi)
-			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			return l)))
+	var r := cols([])
+	v.add_child(r)
+	var tb := VBoxContainer.new()
+	tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb.size_flags_stretch_ratio = 1.15
+	r.add_child(tb)
+	var x := sheet(tb)
+	x.add_theme_constant_override("separation", 3)
+	if lg.get("priv"): x.add_child(M.text("كود الدوري: %s" % lg.id, 28, Color("#111111"), true))
+	x.add_child(line_row(["", "الفريق", "لعب", "فرق", "نقط"], [.4, 3, .8, .8, .8], false))
+	for k in 8: x.add_child(line_row([k + 1, T[k].n, T[k].p, T[k].g, T[k].t], [.4, 3, .8, .8, .8], T[k].i == lgi))
+	var fx_ := VBoxContainer.new()
+	fx_.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fx_.add_theme_constant_override("separation", 8)
+	r.add_child(fx_)
 	if mine.size() >= 7:
 		var pl := 0
 		for k in 8: if T[k].i == lgi: pl = k
-		v.add_child(M.btn("خد جايزتك وابدأ موسم جديد", func():
+		fx_.add_child(tk("خد جايزتك", "مركزك %d. وبعدها موسم جديد" % (pl + 1), "cup", func():
 			P.co = int(P.co) + [4000, 2000, 1000, 400, 400, 400, 400, 400][pl]
 			if pl == 0: P.fr[2] = int(P.fr[2]) + 1
 			lg = null
 			P.lg = null
 			touch()
-			M.go("olg"), true, 28))
+			M.go("olg"), {"hot": true, "h": 130}))
 	else:
+		var first := true
 		for i in 8:
 			if i == lgi or mine.has(str(i)): continue
 			var s: Dictionary = lg.slots[i]
-			v.add_child(M.btn("العب ضد %s" % (s.n if s.has("n") else D.CLUBS[lg_op(i)].n), func(): play({"m": "lg", "vs": i, "diff": clampi(diff(), 0, 3), "op": foe(s.sq) if s.get("sq") is Dictionary else botm(int(lg.seed) + i * 3, i % 4 - 2), "t": "دوري أونلاين"}), mine.size() == 0 and i == (1 if lgi == 0 else 0), 24))
-	back(v, "modes")
-func pcard(k: String, o: int, s: String, z := 1.0) -> PanelContainer: # كارت لاعب
-	var p = raw(k)
-	var t := tier(k)
-	var b := PanelContainer.new()
-	var x := StyleBoxFlat.new()
-	x.bg_color = Color(TIER[t][1]).darkened(.35)
-	x.border_color = Color(TIER[t][1]).lightened(.25)
-	x.set_border_width_all(3)
-	x.set_corner_radius_all(14)
-	x.set_content_margin_all(10)
-	b.add_theme_stylebox_override("panel", x)
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 0)
-	v.add_child(M.text(str(o), int(52 * z), Color.WHITE, true))
-	v.add_child(M.text("%s، %s" % [D.POSN[p.pos], TIER[t][0]], 18, Color("#e8eef0")))
-	if not k.begins_with("y/"):
-		var c: TextureRect = M.crest(0, int(52 * z))
-		c.texture = cr0[int(k.split("/")[0])]
-		v.add_child(c)
-	v.add_child(M.para(p.n, 22, Color.WHITE))
-	v.add_child(M.para(s, 17, YEL))
-	b.add_child(v)
-	return b
+			fx_.add_child(tk(s.n if s.has("n") else D.CLUBS[lg_op(i)].n, "الماتش الجاي" if first else "", "ball" if first else "vs", func(): play({"m": "lg", "vs": i, "diff": clampi(diff(), 0, 3), "op": foe(s.sq) if s.get("sq") is Dictionary else botm(int(lg.seed) + i * 3, i % 4 - 2), "t": "دوري أونلاين"}), {"hot": first, "h": 88 if first else 62, "z": 24}))
+			first = false
 func scr_packs() -> void:
 	enter()
-	var v: VBoxContainer = M.panel(.86, "")
-	head(v)
-	var r: HBoxContainer = M.row([])
+	var v := shell("البكجات", "packs")
+	var r := cols([])
 	for i in 3:
 		var q: Array = PACKS[i]
-		var b := VBoxContainer.new()
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.add_theme_constant_override("separation", 8)
-		b.add_child(M.text(q[0], 30, Color(TIER[i + 1][1]).lightened(.2), true))
-		b.add_child(M.para(q[3], 19))
-		b.add_child(M.text("3 لاعيبة", 21, Color.WHITE))
-		for t in 4: if q[2][t] > 0: b.add_child(M.text("%s  %s%%" % [TIER[t][0], str(q[2][t])], 20, Color(TIER[t][1]).lightened(.3)))
 		var fr := int(P.fr[i])
 		var can: bool = fr > 0 or int(P.co) >= q[1]
-		var o: Button = M.btn("افتح هدية (%d)" % fr if fr else "%d عملة" % q[1], open_pack.bind(i), can, 25)
-		o.disabled = not can
-		b.add_child(o)
+		var x := VBoxContainer.new()
+		x.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		x.add_theme_constant_override("separation", 10)
+		x.add_child(tk(q[0], q[3], "pack", open_pack.bind(i), {"post": true, "h": 268, "pack": i, "badge": fr, "off": not can, "hue": [Color("#39474f"), Color("#6b4a08"), Color("#2c1356")][i]}))
+		x.add_child(M.btn("افتح هدية (%d)" % fr if fr else "%d عملة" % q[1], func(): if can: open_pack(i), can, 27))
+		x.get_child(-1).disabled = not can
+		var od := sheet(x)
+		od.add_theme_constant_override("separation", 0)
+		for t in 4:
+			if q[2][t] <= 0: continue
+			od.add_child(line_row([TIER[t][0], "%s%%" % str(q[2][t])], [2, 1], false))
+		r.add_child(x)
+	v.add_child(r)
+	sheet(v).add_child(M.para("كل بكج فيه 3 لاعيبة، والنسب لكل لاعب. العملات بتيجي من اللعب بس ومفيش شراء بفلوس. المكرر بيزوّد قوة اللي عندك لحد +5.", 20))
+func scr_open() -> void:
+	var v := shell("فتحت البكج!", "packs", "packs")
+	var r := cols([])
+	r.alignment = BoxContainer.ALIGNMENT_CENTER
+	var L := []
+	for g in got:
+		var b := pcard(g[0][0], raw(g[0][0]), g[0][1], 0, 232, g[1])
+		b.down = true
+		b.pressed.connect(func(): if b.down: b.flip())
+		L.append(b)
 		r.add_child(b)
 	v.add_child(r)
-	v.add_child(M.para("النسب دي لكل لاعب في البكج. العملات بتيجي من اللعب بس، ومفيش شراء بفلوس. اللاعب المكرر بيزوّد قوة اللي عندك لحد +5.", 19))
-	back(v)
-func scr_open() -> void:
-	var v: VBoxContainer = M.panel(.74, "فتحت البكج!")
-	v.add_child(M.row(got.map(func(g): return pcard(g[0][0], g[0][1], g[1], 1.1))))
-	v.add_child(M.text("قوة فريقك %d، ومعاك %d عملة" % [power(), int(P.co)], 24, Color.WHITE))
-	v.add_child(M.row([M.btn("حط أحسن تشكيلة", func():
+	v.add_child(cols([tk("أحسن تشكيلة", "قوة فريقك %d" % power(), "shirt", func():
 		best()
 		build()
 		touch()
-		M.open_line(M.S.me), true, 26), M.btn("البكجات", M.go.bind("packs"), false, 26), M.btn("الرئيسية", M.go.bind("home"), false, 26)]))
-func two_(a: Control, b: Control) -> HBoxContainer:
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	return M.row([a, b])
+		M.open_line(M.S.me), {"hot": true, "h": 88}), tk("بكج تاني", "معاك %d عملة" % int(P.co), "pack", M.go.bind("packs"), {"h": 88, "pack": 1})]))
+	var id := randi()
+	set_meta("op", id)
+	for i in range(L.size() - 1, -1, -1): # الأحسن في الآخر
+		var wr: WeakRef = weakref(L[i])
+		get_tree().create_timer(.5 + (L.size() - 1 - i) * .65).timeout.connect(func():
+			var b: Variant = wr.get_ref()
+			if b and b.down and get_meta("op") == id:
+				b.flip()
+				M.snd.play("goal" if b.t >= 2 else "trap", 1.0))
 func scr_cards() -> void:
 	enter()
-	var v: VBoxContainer = M.panel(.8, "لاعيبتي")
-	v.add_child(M.tabs([["all", "الكل"], ["GK", "حراس"], ["DF", "دفاع"], ["MF", "وسط"], ["FW", "هجوم"]], tab, func(x):
+	var v := shell("لاعيبتي", "cards")
+	var l := Store.line(M.S.me)
+	v.add_child(cols([tk("المدربين", coaches()[int(P.ca)][0] if int(P.ca) >= 0 else "اتعاقد مع مدرب", "coach", M.go.bind("coach"), {"h": 78, "z": 24}), tk("أحسن تشكيلة", "نرتبها لك", "shirt", func():
+		best()
+		build()
+		touch()
+		M.open_line(M.S.me), {"h": 78, "z": 24})]))
+	v.add_child(M.tabs([["all", "الكل (%d)" % P.cards.size()], ["GK", "حراس"], ["DF", "دفاع"], ["MF", "وسط"], ["FW", "هجوم"]], tab, func(x):
 		tab = x
 		card = -1
 		M.go("cards")))
-	var l := Store.line(M.S.me)
-	var I := range(P.cards.size()).filter(func(i): return tab == "all" or raw(P.cards[i][0]).pos == tab)
-	I.sort_custom(func(a, b): return Store.ovr(made(a)) > Store.ovr(made(b)))
 	if card >= 0 and card < P.cards.size():
 		var k: String = P.cards[card][0]
-		var pr: int = TIER[tier(k)][2]
 		var p := made(card)
-		v.add_child(two_(pcard(k, Store.ovr(p), "تطوير +%d" % P.cards[card][1], .8), M.para("\n".join(RATS.map(func(r): return "%s  %d" % [D.RAT[r], p[r]])), 22, Color.WHITE)))
-		if l.xi.has(card): v.add_child(M.para("أساسي في تشكيلتك، طلّعه منها الأول لو عايز تبيعه.", 20))
-		elif P.cards.size() > 16: v.add_child(M.btn("بيعه بـ%d عملة" % pr, func(): sell(card), false, 23))
+		var pc := pcard(k, p, Store.ovr(p), int(P.cards[card][1]), 190)
+		var x := VBoxContainer.new()
+		x.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		x.add_theme_constant_override("separation", 10)
+		var s := sheet(x)
+		s.add_child(M.text(p.n, 30, Color("#111111"), true))
+		var g := GridContainer.new()
+		g.columns = 3
+		g.add_theme_constant_override("h_separation", 26)
+		for q in (["gk"] if p.pos == "GK" else []) + RATS:
+			var z: Label = M.text("%s  %d" % [D.RAT.get(q, "الحراسة"), p[q]], 24, Color.WHITE, true)
+			z.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			g.add_child(z)
+		s.add_child(g)
+		if l.xi.has(card): s.add_child(M.para("أساسي في تشكيلتك. طلّعه منها الأول لو عايز تبيعه.", 20))
+		elif P.cards.size() > 16: s.add_child(M.btn("بيعه بـ%d عملة" % TIER[tier(k)][2], func(): sell(card), false, 23))
+		v.add_child(cols([pc, x]))
+	var I := range(P.cards.size()).filter(func(i): return tab == "all" or raw(P.cards[i][0]).pos == tab)
+	I.sort_custom(func(a, b): return Store.ovr(made(a)) > Store.ovr(made(b)))
 	var g := GridContainer.new()
-	g.columns = 2
+	var W: float = M.root.size.x - 50
+	g.columns = maxi(4, int(W / 170))
+	for k in ["h_separation", "v_separation"]: g.add_theme_constant_override(k, 12)
 	for i in I:
 		var p := made(i)
-		var b: Button = M.btn("%d  %s  (%s%s)" % [Store.ovr(p), p.n, D.POSN[p.pos], "، أساسي" if l.xi.has(i) else ""], func():
+		var b := pcard(P.cards[i][0], p, Store.ovr(p), int(P.cards[i][1]), (W - (g.columns - 1) * 12) / g.columns, "أساسي" if l.xi.has(i) else "")
+		b.on = i == card
+		b.pressed.connect(func():
 			card = i
-			M.go("cards"), i == card, 21)
-		b.custom_minimum_size.y = 54
-		if i != card: b.add_theme_color_override("font_color", Color(TIER[tier(P.cards[i][0])][1]).lightened(.45))
+			M.go("cards"))
 		g.add_child(b)
 	v.add_child(g)
-	back(v)
 func sell(i: int) -> void:
 	P.co = int(P.co) + TIER[tier(P.cards[i][0])][2]
 	var l: Dictionary = Store.lu[str(M.S.me)] if Store.lu.has(str(M.S.me)) else Store.line(M.S.me)
@@ -852,16 +1033,15 @@ func sell(i: int) -> void:
 	M.go("cards")
 func scr_coach() -> void:
 	enter()
-	var v: VBoxContainer = M.panel(.8, "")
-	head(v)
-	v.add_child(M.para("المدرب بيزوّد قدرات فريقك كله، و«أحسن تشكيلة» بتتبني على خطته.", 21))
+	var v := shell("المدربين", "cards", "cards")
+	var L := coaches()
 	var g := GridContainer.new()
 	g.columns = 2
-	var L := coaches()
+	for k in ["h_separation", "v_separation"]: g.add_theme_constant_override(k, 12)
 	for i in L.size():
 		var own: bool = P.ch.has(i)
 		var on: bool = int(P.ca) == i
-		var b := big("%s  %s" % [L[i][0], L[i][1]], "%s: %s%s" % [STYN[L[i][2]][0], STYN[L[i][2]][1], "، شغال معاك" if on else ("، دوس يمسك الفريق" if own else "، بـ%d عملة" % cprice(i))], func():
+		g.add_child(tk("%s، %s" % [L[i][0], L[i][1]], "%s: %s%s" % [STYN[L[i][2]][0], STYN[L[i][2]][1], ". شغال معاك" if on else (". دوس يمسك الفريق" if own else ". %d عملة" % cprice(i))], "coach", func():
 			if not P.ch.has(i):
 				if int(P.co) < cprice(i): return
 				P.co = int(P.co) - cprice(i)
@@ -871,91 +1051,99 @@ func scr_coach() -> void:
 			best()
 			build()
 			touch()
-			M.go("coach"), on)
-		b.disabled = not own and int(P.co) < cprice(i)
-		g.add_child(b)
+			M.go("coach"), {"hot": on, "h": 92, "z": 25, "off": not own and int(P.co) < cprice(i), "hue": {"att": Color("#b83a22"), "def": Color("#1f5f8b"), "pos": Color("#2f8f4e"), "run": Color("#8a5a00")}[L[i][2]]}))
 	v.add_child(g)
-	back(v)
 func scr_event() -> void:
 	enter()
 	days()
-	var v: VBoxContainer = M.panel(.72, "الفعاليات")
-	if x2(): v.add_child(M.text("آخر الأسبوع: العملات دوبل!", 25, YEL, true))
+	var v := shell("الفعاليات", "event")
+	if x2(): v.add_child(head2("آخر الأسبوع: العملات دوبل!"))
 	var s := int(P.dy.s) % 7 if int(P.dy.d) >= day() - 1 else 0
-	if int(P.dy.d) != day():
-		v.add_child(big("هدية النهارده: %d عملة" % GIFT[s], "اليوم %d من 7. تعالى كل يوم والهدية بتكبر." % (s + 1), func():
+	var got_: bool = int(P.dy.d) == day()
+	var r := cols([])
+	for i in 7:
+		var now: bool = i == s and not got_
+		var done: bool = i < s or (got_ and s == 0)
+		r.add_child(tk(str(GIFT[i]), "خدتها" if done else ("دوس خدها" if now else "اليوم %d" % (i + 1)), "coin" if i < 6 else "gift", func():
+			if not now: return
 			P.co = int(P.co) + GIFT[s]
 			P.dy = {"d": day(), "s": s + 1}
 			if s == 6: P.fr[1] = int(P.fr[1]) + 1
 			touch()
-			M.go("event"), true))
-	else: v.add_child(M.para("خدت هدية النهارده. اليوم %d من 7، والسابع معاه بكج المحترفين." % int(P.dy.s), 21))
-	v.add_child(M.text("مهام النهارده", 25, GRY, true))
-	for i in goals3():
+			M.go("event"), {"post": true, "h": 138, "hot": now, "off": done, "z": 24}))
+	v.add_child(r)
+	v.add_child(head2("مهام النهارده"))
+	v.add_child(cols(goals3().map(func(i):
 		var q: Array = GOALS[i]
 		var n := mini(q[2], int(P.o.n.get(q[1], 0)))
 		var done: bool = P.o.c.has(i)
-		var b: Button = M.btn("%s  (%d من %d)  %s" % [q[0], n, q[2], "خدتها" if done else "%d عملة" % q[3]], func():
+		return tk(q[0], "خدتها" if done else ("خد %d عملة" % q[3] if n >= q[2] else "%d من %d، الجايزة %d" % [n, q[2], q[3]]), "coin", func():
+			if n < q[2] or done: return
 			P.o.c.append(i)
 			P.co = int(P.co) + q[3]
 			touch()
-			M.go("event"), n >= q[2] and not done, 24)
-		b.disabled = done or n < q[2]
-		v.add_child(b)
+			M.go("event"), {"hot": n >= q[2] and not done, "off": done, "prog": float(n) / q[2], "h": 112, "z": 23}))))
 	var w: Array = WEEK[week() % 4]
 	var wn := mini(w[3], int(P.w.n.get(w[2], 0)))
-	v.add_child(M.text("فعالية الأسبوع: " + w[0], 25, GRY, true))
-	var wb: Button = M.btn("%s  (%d من %d)  %s" % [w[1], wn, w[3], "خدتها" if int(P.w.c) else "2500 عملة وبكج النجوم"], func():
+	var ok: bool = wn >= w[3] and not int(P.w.c)
+	v.add_child(head2("فعالية الأسبوع"))
+	v.add_child(tk(w[0], "خدت الجايزة" if int(P.w.c) else ("خد 2500 عملة وبكج النجوم" if ok else "%s: %d من %d. الجايزة 2500 عملة وبكج النجوم" % [w[1], wn, w[3]]), "gift", func():
+		if not ok: return
 		P.w.c = 1
 		P.co = int(P.co) + 2500
 		P.fr[2] = int(P.fr[2]) + 1
 		touch()
-		M.go("event"), wn >= w[3] and not int(P.w.c), 24)
-	wb.disabled = int(P.w.c) == 1 or wn < w[3]
-	v.add_child(wb)
-	back(v)
+		M.go("event"), {"hot": ok, "off": int(P.w.c) == 1, "prog": float(wn) / w[3], "h": 116}))
 func scr_top() -> void:
-	var v: VBoxContainer = M.panel(.66, "ترتيب التنافسي")
-	v.add_child(M.text("رتبتك: %s، ومعاك %d نقطة" % [rname(), int(rk.rp)], 26, YEL, true))
-	if not online(): v.add_child(M.para("الترتيب محتاج حساب أونلاين.", 22))
+	var v := shell("ترتيب التنافسي", "more", "more")
+	var x := sheet(v)
+	x.add_child(M.text("رتبتك: %s، ومعاك %d نقطة" % [rname(), int(rk.rp)], 28, Color("#111111"), true))
+	if not online(): x.add_child(M.para("الترتيب محتاج حساب أونلاين.", 22))
 	elif top == null:
-		v.add_child(M.para("بنحمّل الترتيب", 22))
+		x.add_child(M.para("بنحمّل الترتيب", 22))
 		api({"a": "top"}, func(r):
 			if not r.has("l"): return
 			top = r
 			if M.scr == "top": M.go("top")
 			top = null)
 	else:
-		v.add_child(M.text("إنت رقم %d من %d" % [top.i, top.t], 22, GRY))
+		x.add_child(M.text("إنت رقم %d من %d" % [top.i, top.t], 22, GRY))
 		for i in top.l.size():
-			var x: Dictionary = top.l[i]
-			v.add_child(M.row([str(i + 1), x.n, "%d نقطة" % x.rp, "فوز %d" % x.w].map(func(z):
-				var l: Label = M.text(z, 23, YEL if x.n == S.acc.u else Color.WHITE, true)
-				l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				return l)))
-	back(v)
+			var q: Dictionary = top.l[i]
+			x.add_child(line_row([i + 1, q.n, "%d نقطة" % q.rp, "فوز %d" % q.w], [.4, 3, 1.2, 1], q.n == S.acc.u))
 func scr_more() -> void:
-	leave()
-	var v: VBoxContainer = M.panel(.7, "أوضاع تانية")
-	v.add_child(M.para("دي بالأندية الأصلية، ومالهاش علاقة بفريقك وعملاتك.", 21))
-	var q := func(k: String): return func():
+	enter()
+	var v := shell("المزيد", "more")
+	v.add_child(cols([tk("الترتيب", "رتبتك: " + rname(), "medal", M.go.bind("top")), tk("المدربين", "خطط وقدرات زيادة", "coach", M.go.bind("coach")), tk("الإعدادات", "الجودة والصوت والتحكم", "gear", M.go.bind("settings"))]))
+	if ds == "g" and OS.has_feature("web") and srv != "": v.add_child(tk("النسخة الكاملة", "معاك كود؟ افتح الـ20 نادي والمدربين", "bolt", M.go.bind("full"), {"h": 84}))
+	v.add_child(head2("أوضاع بالأندية الأصلية، من غير عملات"))
+	var q := func(k: String) -> Callable: return func():
 		leave()
 		M.go(k)
-	v.add_child(M.row([big("ماتش سريع", "اختار أي فريقين", func():
+	var L := [["ماتش سريع", "اختار أي فريقين", "ball", func():
 		leave()
 		M.kind = "quick"
-		M.go("pre")), big("لاعبين على نفس الجهاز", "دراع أو كيبورد للتاني", q.call("duo"))]))
-	v.add_child(M.row([big("المدرب", "موسم كامل وانتقالات", q.call("car")), big("نجم واحد", "لاعب من الدكة للنجومية", q.call("star"))]))
-	v.add_child(M.row([big("الدوري", "8 أندية، من غير نت", q.call("league")), big("الكأس", "خروج مغلوب", q.call("cup"))]))
-	v.add_child(M.row([big("تحديات اليوم", "مواقف صعبة", q.call("chal")), big("ألبوم أهدافك", "اتفرج على أهدافك", q.call("alb"))]))
-	v.add_child(M.row([big("التدريب", "جرّب الزراير والمهارات", func():
+		M.go("pre")], ["نفس الجهاز", "دراع أو كيبورد للتاني", "vs", q.call("duo")], ["المدرب", "موسم كامل وانتقالات", "coach", q.call("car")], ["نجم واحد", "من الدكة للنجومية", "shirt", q.call("star")], ["الدوري", "8 أندية، من غير نت", "table", q.call("league")], ["الكأس", "خروج مغلوب", "cup", q.call("cup")], ["تحديات اليوم", "مواقف صعبة", "clock", q.call("chal")], ["ألبوم أهدافك", "اتفرج على أهدافك", "cards", q.call("alb")], ["التدريب", "جرّب الزراير والمهارات", "bolt", func():
 		leave()
 		M.kind = "train"
-		M.start()), big("عدّل الفرق", "أسماء وأشكال وأطقم", func():
+		M.start()], ["عدّل الفرق", "أسماء وأشكال وأطقم", "gear", func():
 		leave()
 		M.ed = M.S.me
-		M.go("edit"))]))
-	back(v)
+		M.go("edit")]]
+	for i in range(0, L.size(), 5): v.add_child(cols(L.slice(i, i + 5).map(func(z): return tk(z[0], z[1], z[2], z[3], {"post": true, "h": 168, "z": 23}))))
+func scr_full() -> void:
+	var v := shell("النسخة الكاملة", "more", "more")
+	var x := sheet(v)
+	x.add_child(M.para("اكتب الكود واللعبة هتفتح من جديد بالـ20 نادي. بيتكتب مرة واحدة على كل جهاز.", 23))
+	var c := {"c": ""}
+	var e: LineEdit = M.field("", func(z): c.c = z, 16)
+	e.placeholder_text = "الكود"
+	x.add_child(M.row([e, M.btn("افتح", func():
+		var k := ""
+		for ch in str(c.c).to_upper(): if ch in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789": k += ch
+		if k.length() < 8: return
+		touch()
+		JavaScriptBridge.eval("localStorage.setItem('fb_k','%s');setTimeout(()=>location.reload(),900)" % k), true)]))
 func acc_row(v: VBoxContainer) -> void: # في الإعدادات
 	if not S.acc is Dictionary: return
 	v.add_child(M.row([M.text("حسابك: %s%s" % [S.acc.u, "" if online() else " (على الجهاز ده)"], 24, Color.WHITE, true), M.btn("سجّل خروج", logout, false, 22)]))

@@ -17,7 +17,8 @@ const Album = preload("res://scripts/album.gd")
 const Eco = preload("res://scripts/eco.gd")
 const Net = preload("res://scripts/net.gd")
 const NetSim = preload("res://scripts/netsim.gd")
-const ECO := ["home", "acc", "newc", "power", "modes", "needacc", "friend", "group", "room", "ocup", "olg", "packs", "open", "cards", "coach", "event", "top", "more"]
+const Ui = preload("res://scripts/ui.gd")
+const ECO := ["home", "acc", "newc", "power", "modes", "needacc", "friend", "group", "room", "ocup", "olg", "packs", "open", "cards", "coach", "event", "top", "more", "full"]
 const CYAN := Color("#37d6ff")
 const JOYS := {"up": 3, "left": 0, "right": 4, "down": 5}
 const STY := {0: "متوازن", 1: "هجوم", 2: "ضغط عالي", -1: "دفاع"}
@@ -63,6 +64,9 @@ var pickw := "me"
 var fk: Control
 var gp: Node
 var eco: Node
+var paper := false # القوايم ورق فاتح، وشاشة الماتش غامقة
+var accent := Color("#1d5c3a") # لون ناديك
+var sbp: StyleBoxFlat
 var net: Node
 var modes = Modes.new()
 var chal := 0
@@ -177,13 +181,20 @@ func make_theme() -> Theme:
 		s.set_corner_radius_all(r)
 		s.set_content_margin_all(pd)
 		return s
-	for k in [["normal", Color("#1d2b30")], ["hover", Color("#26383e")], ["pressed", Color("#ffd21f")], ["focus", Color(0, 0, 0, 0)], ["disabled", Color("#141d20")]]: th.set_stylebox(k[0], "Button", bx.call(k[1]))
+	for k in [["normal", Ui.CARD], ["hover", Color.WHITE], ["pressed", accent], ["focus", Color(0, 0, 0, 0)], ["disabled", Color("#d9d7cb")]]:
+		var sb: StyleBoxFlat = bx.call(k[1])
+		if k[0] in ["normal", "hover"]:
+			sb.border_width_bottom = 4
+			sb.border_color = Color("#cfcab6")
+		if k[0] == "pressed": sbp = sb
+		th.set_stylebox(k[0], "Button", sb)
 	th.set_font("font", "Button", bold)
-	th.set_color("font_color", "Button", Color.WHITE)
-	th.set_color("font_pressed_color", "Button", DARK)
-	th.set_color("font_hover_pressed_color", "Button", DARK)
+	for k in ["font_color", "font_hover_color"]: th.set_color(k, "Button", Ui.INK)
+	th.set_color("font_disabled_color", "Button", Color("#85908a"))
+	th.set_color("font_pressed_color", "Button", Color.WHITE)
+	th.set_color("font_hover_pressed_color", "Button", Color.WHITE)
 	th.set_color("font_color", "Label", Color("#f4f7ee"))
-	th.set_stylebox("panel", "PanelContainer", bx.call(Color(BG, .9), 18, 24))
+	th.set_stylebox("panel", "PanelContainer", bx.call(Ui.PAPER, 20, 20))
 	return th
 
 # ---------- عناصر الواجهة ----------
@@ -191,11 +202,14 @@ static var rx: RegEx
 static func fx(s: String) -> String: # 3-0 و4-3-3 ما تتقلبش جوه السطر العربي
 	if not rx: rx = RegEx.create_from_string("\\d+(?:-\\d+)+")
 	return rx.sub(s, "\u2066$0\u2069", true) if "-" in s else s
+static func ink(c: Color) -> Color: # ألوان الكلام على الورق الفاتح
+	if c == YEL: return Color("#935700")
+	return c if c.get_luminance() < .32 else (Ui.INK if c.get_luminance() > .85 else Ui.MUTE if c.s < .2 else c.darkened(.45))
 func text(s: String, sz := 26, c := Color("#f4f7ee"), b := false) -> Label:
 	var l := Label.new()
 	l.text = fx(s)
 	l.add_theme_font_size_override("font_size", sz)
-	l.add_theme_color_override("font_color", c)
+	l.add_theme_color_override("font_color", ink(c) if paper else c)
 	if b: l.add_theme_font_override("font", bold)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	return l
@@ -206,6 +220,7 @@ func btn(s: String, f: Callable, main := false, sz := 26) -> Button:
 	b.custom_minimum_size = Vector2(0, 66)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.add_theme_font_size_override("font_size", sz)
+	if not paper: for k in ["font_color", "font_hover_color"]: b.add_theme_color_override(k, Color.WHITE)
 	if main:
 		var y := StyleBoxFlat.new()
 		y.bg_color = YEL
@@ -251,6 +266,7 @@ func clear() -> void:
 		c.queue_free()
 func panel(w: float, title := "", side := 0) -> VBoxContainer: # side: 0 وسط، 1 نص الشاشة اليمين
 	clear()
+	paper = true
 	var p := PanelContainer.new()
 	root.add_child(p)
 	p.anchor_top = .04
@@ -268,7 +284,14 @@ func panel(w: float, title := "", side := 0) -> VBoxContainer: # side: 0 وسط�
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_theme_constant_override("separation", 12)
 	sc.add_child(v)
-	if title != "": v.add_child(text(title, 38, Color.WHITE, true))
+	if title != "":
+		paper = false
+		var tl := text(title, 34, Color.WHITE if accent.get_luminance() < .55 else Ui.INK, true)
+		paper = true
+		var tb := Ui.box(accent, 14)
+		tb.set_content_margin_all(8)
+		tl.add_theme_stylebox_override("normal", tb)
+		v.add_child(tl)
 	return v
 
 # ---------- الشاشات ----------
@@ -278,7 +301,7 @@ func go(s: String) -> void:
 	if s in ["home", "chal", "alb"]:
 		modes.leave()
 		star.leave()
-	if eco.P and s in ECO and s != "more": eco.enter()
+	if eco.P and s in ECO: eco.enter()
 	elif not s in ECO and not s in ["settings", "line", "padedit", "first"]: eco.leave()
 	alb.close()
 	pad.edit = false
@@ -299,12 +322,20 @@ func go(s: String) -> void:
 	var k := Store.kit(ed if s in ["edit", "editp"] else S.me, "h")
 	var ok := Store.kit(S.op, "h")
 	view.set_crowd(k.c1, k.c2, ok.c1, ok.c2)
+	tint(k)
 	view.recs.clear()
 	if s in ["car", "carm", "cart", "chal", "cara", "carc"]: modes.call("scr_" + s)
 	elif s in ["star", "startab"]: star.call("scr_" + s)
 	elif s == "alb": alb.scr_alb()
 	elif s in ECO: eco.call("scr_" + s)
 	else: call("scr_" + s)
+func tint(k: Dictionary) -> void: # لون النادي على القوايم
+	var a := Color(k.c1)
+	if a.get_luminance() > .5 or (a.s < .12 and a.v > .5): a = Color(k.c2) if Color(k.c2).get_luminance() < .45 else Color("#1d5c3a")
+	if a.get_luminance() > .3: a = a.darkened(.25)
+	if a.v < .16: a = Color("#23282b")
+	accent = a
+	if sbp: sbp.bg_color = a
 func scr_first() -> void:
 	var v := panel(.5, "أول مرة تلعب؟")
 	v.add_child(para("دقيقة واحدة تعلّمك الأربع زراير والمهارات وإنت بتلعب.", 26))
@@ -458,6 +489,7 @@ func open_line(c: int) -> void:
 	go("line")
 func two(title: String) -> Array: # ملعب على الشمال وقايمة على اليمين
 	clear()
+	paper = true
 	var p := PanelContainer.new()
 	root.add_child(p)
 	p.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -658,6 +690,8 @@ func field(v: String, f: Callable, n := 24) -> LineEdit:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color("#f4f7ee")
 	sb.set_corner_radius_all(10)
+	sb.set_border_width_all(2)
+	sb.border_color = Color("#9aa39d")
 	sb.set_content_margin_all(10)
 	for k in ["normal", "focus"]: l.add_theme_stylebox_override(k, sb)
 	l.add_theme_color_override("font_color", DARK)
@@ -963,6 +997,7 @@ func start() -> void:
 	ce = Vector3.INF
 	apply()
 	clear()
+	paper = false
 	hud.visible = true
 	lab.sc.get_parent().visible = kind != "train"
 	lab.train.visible = kind == "train"
@@ -2095,8 +2130,13 @@ func hero(dt: float) -> void:
 		elif scr == "edit": set_meta("hl", [mk.call(ed, 9, "h"), mk.call(ed, 10, "h"), mk.call(ed, 0, "h")])
 		else: set_meta("hl", [mk.call(S.me, 9, S.k1), mk.call(S.me, 10, S.k1), mk.call(S.me, 0, "h")])
 	var L: Array = get_meta("hl")
+	if eco.inn and scr in ECO and not scr in ["home", "power"]: # الشاشات الكاملة: الملعب فاضي وراها
+		view.hide_from(0)
+		view.set_ball(Vector3(0, .13, 0), .13, false)
+		view.look_from(Vector3(sw * 8.0, 5.0, 24.0), Vector3(0, 1.0, -8.0), .7)
+		return
 	var P := [[0.0, .7, .35 * sin(t * .5)]] if L.size() == 1 else [[-.62, 0.0, .28], [.62, 0.0, -.28]] if L.size() == 2 else [[0.0, .25, 0.0], [-.95, -.35, .22], [.95, -.35, -.22]]
 	for i in L.size(): view.draw_man(i, "h%d" % i, false, P[i][0], P[i][1], P[i][2], L[i], 20, 0.0, float(i), 0.0, 0.0, t)
 	view.hide_from(L.size())
 	view.set_ball(Vector3(.42, .13, .62), .13, L.size() == 3)
-	view.look_from(Vector3(sw, 1.25, 4.5), Vector3(0, .98, 0), .62, .42 if scr in ["home", "power", "pre", "edit", "editp", "star"] else 0.0, 0.0)
+	view.look_from(Vector3(sw, 1.25, 4.5), Vector3(0, .98, 0), .62, .5 if scr in ["home", "power", "pre", "edit", "editp", "star"] else 0.0, 0.0)

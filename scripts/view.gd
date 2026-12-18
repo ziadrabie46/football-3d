@@ -701,3 +701,45 @@ func _process(dt: float) -> void:
 	if hit.w > .001:
 		hit.w *= pow(.12, dt)
 		mats.NET.set_shader_parameter("uHit", hit)
+
+# ---------- صور الوشوش: لاعب واقف بعيد عن الملعب وكاميرا صغيرة قدامه
+var pv: SubViewport
+var pm = null
+func face_cam() -> void:
+	pv = SubViewport.new()
+	pv.size = Vector2i(176, 176)
+	pv.transparent_bg = true
+	pv.msaa_3d = Viewport.MSAA_4X
+	pv.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(pv)
+	var c := Camera3D.new()
+	c.far = 4.0
+	c.near = .1
+	c.fov = 30
+	pv.add_child(c)
+	c.look_at_from_position(Vector3(500.12, 1.72, 1.12), Vector3(500, 1.66, 0))
+	c.current = true
+	pm = make_man()
+	for k in ["sb", "sh", "s0", "s1"]: pm[k].visible = false
+	for k in ["body", "head", "hair"]: pm[k].custom_aabb = AABB(Vector3(490, -3, -10), Vector3(20, 10, 20))
+	for k in [pm.mb, pm.mh]: k.set_shader_parameter("uQ", 2.0)
+func pose_face(lk: Dictionary) -> void:
+	if not pv: face_cam()
+	var r: Dictionary = Rig.rec(500.0, 0.0, 0.0)
+	r.y = null
+	var kd: float = rig.fdt
+	var kb = rig.BP
+	rig.fdt = .05
+	rig.BP = Vector3(500.1, 1.5, 6)
+	rig.player(r, false, 500.0, 0.0, 0.0, lk, 20, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0)
+	rig.fdt = kd
+	rig.BP = kb
+	for b in 16: pm.s.set_bone_pose(b, rig.B[b])
+	pm.body.mesh = meshes.body
+	pm.head.mesh = meshes["head%d" % lk.face]
+	pm.hair.visible = lk.hs > 0
+	if lk.hs > 0: pm.hair.mesh = meshes["hair_" + HAIR[lk.hs]]
+	for n in [pm.mb, pm.mh]: for k in lk.par: n.set_shader_parameter(k, lk.par[k])
+	pm.mb.set_shader_parameter("p_v", Vector4(0, 0, 0, 1))
+	pm.s.visible = true
+	pv.render_target_update_mode = SubViewport.UPDATE_ONCE
