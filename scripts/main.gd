@@ -541,7 +541,7 @@ func scr_settings() -> void:
 func moves(back: Callable) -> void:
 	var v := panel(.8, "كل الحركات")
 	v.add_child(text("دوس على الزر واسحب. الاتجاهات بتظهر حواليه وإنت دايس.", 22, Color("#b9c6c9")))
-	var T := {"shoot": "تسديد / تدخل", "pass": "تمرير / تبديل", "through": "بينية / رقابة", "run": "جري / ضغط", "skill": "مهارة / أوامر"}
+	var T := {"shoot": "تسديد / تدخل", "pass": "تمرير / تبديل", "through": "بينية / رقابة", "run": "جري ومهارات / ضغط"}
 	for k in T:
 		v.add_child(text(T[k], 28, YEL, true))
 		for q in [["ball", "معاك الكورة"], ["opp", "مش معاك"]]:
@@ -1490,7 +1490,7 @@ func on_swipe(k: String, dir: String, v: Vector2, f: Dictionary) -> void:
 	read_input()
 	var m = G.m
 	var n = null
-	if k == "skill" and m.sit() == "ball": n = m.skill(SKD[dir])
+	if k in ["skill", "run"] and m.sit() == "ball": n = m.skill(SKD[dir])
 	elif k == "pass":
 		if f.sit == "ball": return
 		var p = m.swap(xz(world(v)))
@@ -1507,6 +1507,10 @@ func on_up(k: String, f: Dictionary, sec: float) -> void:
 			var ty: String = TYPE[k][f.dir] if f.dir != "" else ""
 			var pw := clampf(sec / .95, .35 if ty != "" and k == "shoot" else .08, 1.0)
 			m.press(k, maxf(pw, .6) if ty == "power" else pw, ty)
+		return
+	if k == "run" and f.sit == "ball" and m.sit() == "ball" and sec < .17 and int(f.get("last", 0)) == 0: # دوسة سريعة: المهارة المناسبة للموقف
+		var n = m.skill("")
+		if n: tip(n, .8)
 		return
 	if k == "skill":
 		var n = m.skill("") if m.sit() == "ball" else m.flick("run", "left", {"x": 1.0, "z": 0.0})

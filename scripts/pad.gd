@@ -1,22 +1,22 @@
 extends Control
-# أزرار اللمس: كل صباع ليه دور لوحده. دوسة + أربع سحبات لكل زر
+# أزرار اللمس: أربع زراير. كل صباع ليه دور لوحده، دوسة + أربع سحبات لكل زر
 signal pressed(k, f)
 signal swiped(k, dir, vec, f)
 signal released(k, f, sec)
 signal dropped(k)
 signal touched
-const KEYS := ["run", "pass", "shoot", "through", "skill"]
-const LAY := {"run": [74, 74, 112], "pass": [192, 62, 100], "shoot": [84, 194, 100], "through": [190, 168, 88], "skill": [290, 104, 84], "stick": [124, 118, 132]}
+const KEYS := ["run", "pass", "shoot", "through"]
+const LAY := {"run": [78, 78, 124], "pass": [206, 66, 110], "shoot": [86, 208, 110], "through": [206, 190, 100], "stick": [124, 118, 132]}
 const FACE := {
-	"ball": {"run": "جري", "pass": "تمرير", "through": "بينية", "shoot": "تسديد", "skill": "مهارة"},
-	"opp": {"run": "ضغط", "pass": "تبديل", "through": "رقابة", "shoot": "تدخل", "skill": "أوامر"},
-	"mate": {"run": "اطلبها", "pass": "تبديل", "through": "رقابة", "shoot": "تدخل", "skill": "أوامر"},
-	"loose": {"run": "الحقها", "pass": "تبديل", "through": "رقابة", "shoot": "تدخل", "skill": "أوامر"}}
+	"ball": {"run": "جري", "pass": "تمرير", "through": "بينية", "shoot": "تسديد"},
+	"opp": {"run": "ضغط", "pass": "تبديل", "through": "رقابة", "shoot": "تدخل"},
+	"mate": {"run": "اطلبها", "pass": "تبديل", "through": "رقابة", "shoot": "تدخل"},
+	"loose": {"run": "الحقها", "pass": "تبديل", "through": "رقابة", "shoot": "تدخل"}}
 const MV := {
-	"ball": {"shoot": {"up": "ساقطة", "down": "زاحفة", "left": "ملفوفة", "right": "صاروخ"}, "pass": {"up": "عالية", "down": "هات وخد", "left": "صاروخي", "right": "قلب اللعب"}, "through": {"up": "عالية", "down": "كعب", "left": "ملفوفة", "right": "سريعة"}, "run": {"up": "انطلاقة", "down": "وقفة", "left": "حماية", "right": "مراوغة قريبة"}, "skill": {"up": "ستيب أوفر", "down": "سحبة لورا", "left": "لفة 360", "right": "إيلاستيكو"}},
-	"opp": {"shoot": {"up": "كتف", "down": "زحلقة", "left": "قطع جانبي", "right": "قطع وتشتيت"}, "pass": {"up": "اللي فوق", "down": "اللي تحت", "left": "اللي شمال", "right": "اللي يمين"}, "through": {"up": "مصيدة تسلل", "down": "الفريق يرجع", "left": "اقفل الشمال", "right": "اقفل اليمين"}, "run": {"up": "اندفاع", "down": "غطّي ورا", "left": "زميل يضغط", "right": "ضغط جماعي"}, "skill": {"up": "الخط يطلع", "down": "الحارس يخرج", "left": "ميل شمال", "right": "ميل يمين"}}}
+	"ball": {"shoot": {"up": "ساقطة", "down": "زاحفة", "left": "ملفوفة", "right": "صاروخ"}, "pass": {"up": "عالية", "down": "هات وخد", "left": "صاروخي", "right": "قلب اللعب"}, "through": {"up": "عالية", "down": "كعب", "left": "ملفوفة", "right": "سريعة"}, "run": {"up": "ستيب أوفر", "down": "سحبة لورا", "left": "لفة 360", "right": "إيلاستيكو"}},
+	"opp": {"shoot": {"up": "كتف", "down": "زحلقة", "left": "قطع جانبي", "right": "قطع وتشتيت"}, "pass": {"up": "اللي فوق", "down": "اللي تحت", "left": "اللي شمال", "right": "اللي يمين"}, "through": {"up": "مصيدة تسلل", "down": "الحارس يخرج", "left": "اقفل الشمال", "right": "اقفل اليمين"}, "run": {"up": "اندفاع", "down": "غطّي ورا", "left": "زميل يضغط", "right": "ضغط جماعي"}}}
 const V4 := {"up": Vector2(0, -1), "down": Vector2(0, 1), "left": Vector2(-1, 0), "right": Vector2(1, 0)}
-const COL := {"run": Color("#ffd21f"), "pass": Color("#e6f2e0"), "shoot": Color("#d8452a"), "through": Color("#0f5a38"), "skill": Color("#0f5a38")}
+const COL := {"run": Color("#ffd21f"), "pass": Color("#e6f2e0"), "shoot": Color("#d8452a"), "through": Color("#0f5a38")}
 var fin := {}
 var stick := Vector2.ZERO
 var origin := Vector2.ZERO
@@ -106,7 +106,7 @@ func move(i: int, p: Vector2) -> void:
 	var v: Vector2 = p - f.p
 	f.far = maxf(f.far, v.length() / u)
 	var far := v.length() > 24.0 * u
-	if f.sit == "ball" and f.k != "skill":
+	if f.sit == "ball":
 		f.dir = dir4(v) if far else ""
 		return
 	if far:
@@ -158,6 +158,9 @@ func _draw() -> void:
 		draw_polyline(h, Color(1, 1, 1, .95) if f else (Color(COL[k].lightened(.15), .95) if main else Color(1, 1, 1, .5)), (2.6 if main else 1.6) * u, true)
 		if f and (k == "run" or k == "pass"): txt(c, FACE[sit][k], 17.0 * u, Color("#12301f"))
 		else: soft(c, FACE[sit][k], 17.0 * u, Color.WHITE)
+		if k == "run" and sit == "ball": # تذكير إن المهارات هنا
+			if f: txt(c + Vector2(0, 19 * u), "اسحب: مهارة", 11.0 * u, Color("#12301f"))
+			else: soft(c + Vector2(0, 19 * u), "اسحب: مهارة", 11.0 * u, Color.WHITE)
 	for k in KEYS: # الأربع اتجاهات حوالين الزر المضغوط، فوق كل حاجة
 		var f = held(k)
 		var c := center(k)

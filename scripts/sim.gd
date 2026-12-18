@@ -1278,9 +1278,8 @@ func flick(btn, dir, w):
 			T_.trap = t_ + 2.6
 			return "مصيدة تسلل"
 		if dir == "down":
-			T_.drop = t_ + 6
-			T_.up = 0
-			return "الفريق راجع ورا"
+			T_.gk = t_ + 3.5
+			return "الحارس يخرج"
 		T_.side = {"n": "cut", "w": w, "t": (t_ + 1.1), "p": p}
 		return "اقفل الشمال" if (dir == "left") else "اقفل اليمين"
 	if btn == "skill":
