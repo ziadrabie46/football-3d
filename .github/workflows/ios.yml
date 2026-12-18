@@ -3,25 +3,42 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      attempt:
+        description: Attempt number
+        default: "1"
 permissions:
   contents: write
+  actions: write
 env:
   GODOT: 4.8-stable
   APP: Football3D
   GH_TOKEN: ${{ github.token }}
+  TAG: ios-${{ github.sha }}
 jobs:
   ipa:
-    runs-on: macos-26
+    # GitHub is often short of Macs: ask for several kinds, the first one to finish publishes.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-26-intel, macos-15]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Xcode 26
+        run: |
+          set -euo pipefail
+          X=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          sudo xcode-select -s "$X" && xcodebuild -version && xcodebuild -showsdks | grep iphoneos
       - name: Godot 4.8 + iOS template (official builds)
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/g" && cd "$RUNNER_TEMP/g"
           get() { gh release download "$GODOT" -R godotengine/godot-builds -p "$1" -O "$3" || curl -fL --retry 3 -o "$3" "$2"; }
           D="https://downloads.godotengine.org/?version=4.8&flavor=stable"
-          get "Godot_v${GODOT}_macos.arm64.zip" "$D&slug=macos.arm64.zip&platform=macos.arm64" godot.zip
+          A=$(uname -m)
+          get "Godot_v${GODOT}_macos.$A.zip" "$D&slug=macos.$A.zip&platform=macos.$A" godot.zip
           get "Godot_v${GODOT}_export_templates.tpz" "$D&slug=export_templates.tpz&platform=templates" t.tpz
           unzip -q godot.zip && rm godot.zip
           T="$HOME/Library/Application Support/Godot/export_templates/4.8.stable"
@@ -56,8 +73,26 @@ jobs:
           mkdir Payload && cp -R "$A" Payload/ && zip -qry "$APP.ipa" Payload && ls -lh "$APP.ipa"
       - uses: actions/upload-artifact@v4
         with:
-          name: Football3D-ipa
+          name: Football3D-ipa-${{ matrix.os }}
           path: Football3D.ipa
       - name: Release
         if: github.ref == 'refs/heads/main'
-        run: gh release create "ios-${GITHUB_RUN_NUMBER}" "$APP.ipa" --title "iOS ${GITHUB_RUN_NUMBER}" --notes "Unsigned IPA. Install with AltStore or Sideloadly."
+        run: |
+          gh release create "$TAG" "$APP.ipa" --target "$GITHUB_SHA" --title "Football 3D - iPhone" \
+            --notes "Unsigned IPA. Install with AltStore or Sideloadly." || gh release view "$TAG"
+  retry:
+    # No Mac picked the job up (GitHub cancels it after 15 minutes): queue it again, 12 times at most.
+    needs: ipa
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_REPO: ${{ github.repository }}
+      N: ${{ inputs.attempt || '1' }}
+    steps:
+      - run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "IPA is published"; exit 0; fi
+          RAN=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" --jq '[.jobs[] | select(.name|startswith("ipa")) | select(.conclusion=="failure")] | length')
+          if [ "$RAN" != 0 ]; then echo "A build really failed, see its log"; exit 1; fi
+          if [ "$N" -ge 12 ]; then echo "No Mac after $N attempts"; exit 1; fi
+          gh workflow run ios.yml --ref main -f attempt=$((N+1))
