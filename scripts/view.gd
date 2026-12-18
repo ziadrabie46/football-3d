@@ -1,0 +1,332 @@
+extends Node3D
+# رسم المباراة: ملعب ومدرجات ولاعيبة على هيكل من 16 عضمة
+const Sim = preload("res://scripts/sim.gd")
+const Rig = preload("res://scripts/rig.gd")
+const Sh = preload("res://scripts/shaders.gd")
+const D = preload("res://scripts/data.gd")
+const HAIR := ["", "short", "afro", "moh", "tail", "bun", "fade"]
+const TIMES := [
+	{"sun": Vector3(.45, .78, .42), "sc": Vector3(1.75, 1.6, 1.35), "sky": Vector3(.5, .6, .78), "gnd": Vector3(.2, .25, .15), "z": Vector3(.10, .30, .66), "hz": Vector3(.62, .78, .9), "fog": Vector3(.6, .72, .82), "fd": .0016, "n": 0.0, "sh": Vector3(.45, .78, .42), "sa": .5},
+	{"sun": Vector3(-.75, .42, .4), "sc": Vector3(2.1, 1.25, .66), "sky": Vector3(.46, .42, .56), "gnd": Vector3(.22, .18, .13), "z": Vector3(.16, .17, .42), "hz": Vector3(.98, .52, .26), "fog": Vector3(.8, .5, .36), "fd": .0022, "n": 0.0, "sh": Vector3(-.75, .42, .4), "sa": .48},
+	{"sun": Vector3(.3, .85, .42), "sc": Vector3(1.6, 1.65, 1.75), "sky": Vector3(.5, .56, .68), "gnd": Vector3(.2, .27, .18), "z": Vector3(.005, .009, .025), "hz": Vector3(.03, .045, .08), "fog": Vector3(.06, .085, .12), "fd": .0028, "n": 1.0, "sh": Vector3(.5, .85, .45), "sa": .34}]
+var head := {}
+var blob: PackedByteArray
+var base := 0
+var rig: RefCounted
+var skin := Skin.new()
+var meshes := {}
+var mats := {}
+var men: Array = []
+var recs := {}
+var cam := Camera3D.new()
+var ball := MeshInstance3D.new()
+var ball_sh := MeshInstance3D.new()
+var marks: Array = []
+var mk_used := 0
+var sky := MeshInstance3D.new()
+var hit := Vector4.ZERO
+var last_ball := Vector3.ZERO
+var low := false
+var cup := MeshInstance3D.new()
+
+static func lin(h: String) -> Vector3:
+	var c := Color(h)
+	return Vector3(pow(c.r, 2.2), pow(c.g, 2.2), pow(c.b, 2.2))
+static func lum(h: String) -> float:
+	var c := lin(h)
+	return c.x * .21 + c.y * .72 + c.z * .07
+
+func bytes(n: String) -> PackedByteArray:
+	var f = head.files[n]
+	return blob.slice(base + int(f[0]), base + int(f[0]) + int(f[1]))
+func texture(n: String, mip := false) -> ImageTexture:
+	var im := Image.new()
+	im.load_png_from_buffer(bytes(n))
+	if mip: im.generate_mipmaps()
+	return ImageTexture.create_from_image(im)
+func font(n: String) -> FontFile:
+	var f := FontFile.new()
+	f.data = bytes(n)
+	return f
+
+func open_data() -> bool:
+	blob = FileAccess.get_file_as_bytes("res://assets/game.bin")
+	if blob.is_empty(): return false
+	var n := blob.decode_u32(0)
+	head = JSON.parse_string(blob.slice(4, 4 + n).get_string_from_utf8())
+	base = 4 + n
+	return true
+
+func mat(code: String) -> ShaderMaterial:
+	var s := Shader.new()
+	s.code = code
+	var m := ShaderMaterial.new()
+	m.shader = s
+	return m
+
+func build() -> void:
+	rig = Rig.new(head.rig)
+	for i in 16:
+		var m = head.rig.ib[i]
+		skin.add_bind(i, Transform3D(Vector3(m[0], m[4], m[8]), Vector3(m[1], m[5], m[9]), Vector3(m[2], m[6], m[10]), Vector3(m[3], m[7], m[11])))
+	var codes := {"MAN": Sh.MAN, "SHADOW": Sh.SHADOW, "FIELD": Sh.FIELD, "WORLD": Sh.WORLD, "NET": Sh.NET, "SKY": Sh.SKY}
+	for k in codes: mats[k] = mat(codes[k])
+	mats.MAN.set_shader_parameter("uNum", texture("num.png", true))
+	mats.MAN.set_shader_parameter("uFace", texture("face.png"))
+	mats.WORLD.set_shader_parameter("uAds", texture("ads.png", true))
+	for k in head.files:
+		if k.begins_with("m:"): meshes[k.substr(2)] = man_mesh(k.substr(2))
+	add_child(cam)
+	cam.near = .12
+	cam.far = 400.0
+	cam.current = true
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color.BLACK
+	cam.environment = env
+	# الملعب
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(152, 112)
+	put(pm, mats.FIELD)
+	put(flat_mesh("world"), mats.WORLD)
+	var nt := put(flat_mesh("net"), mats.NET)
+	nt.sorting_offset = 5.0
+	for s in [-1, 1]:
+		var g := put(obj_mesh("goal"), obj_mat(Vector3(.85, .85, .85)))
+		g.transform = Transform3D(Basis(Vector3.UP, 0.0 if s > 0 else PI), Vector3(s * Sim.PL, 0, 0))
+		for k in [-1, 1]:
+			var f := put(obj_mesh("flag"), obj_mat(Vector3(.85, .25, .04)))
+			f.transform = Transform3D(Basis(Vector3.UP, PI if s > 0 else 0.0), Vector3(s * Sim.PL, 0, k * Sim.PW))
+	var sm := SphereMesh.new()
+	sm.radius = 280.0
+	sm.height = 560.0
+	sky.mesh = sm
+	sky.material_override = mats.SKY
+	sky.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(sky)
+	ball.mesh = obj_mesh("ball")
+	var bm := obj_mat(lin("#f7f7f2"), 5)
+	bm.set_shader_parameter("uB", lin("#15171a"))
+	ball.material_override = bm
+	add_child(ball)
+	ball_sh.mesh = ball.mesh
+	ball_sh.material_override = mats.SHADOW
+	ball_sh.custom_aabb = AABB(Vector3(-9, -9, -9), Vector3(18, 18, 18))
+	add_child(ball_sh)
+	cup.mesh = obj_mesh("cup")
+	cup.material_override = obj_mat(lin("#e8b02c"), 11)
+	cup.visible = false
+	add_child(cup)
+	for i in 23: men.append(make_man())
+
+func put(m: Mesh, mt: Material) -> MeshInstance3D:
+	var i := MeshInstance3D.new()
+	i.mesh = m
+	i.material_override = mt
+	i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(i)
+	return i
+func obj_mat(c: Vector3, k := 0) -> ShaderMaterial:
+	if not mats.has("OBJ"): mats.OBJ = mat(Sh.OBJ)
+	var m: ShaderMaterial = mats.OBJ.duplicate()
+	m.set_shader_parameter("uA", c)
+	m.set_shader_parameter("uK", k)
+	mats["obj%d" % mats.size()] = m
+	return m
+
+func indices(n: String) -> PackedInt32Array:
+	var b := bytes(n)
+	var o := PackedInt32Array()
+	o.resize(b.size() / 2)
+	for i in o.size(): o[i] = b.decode_u16(i * 2)
+	return o
+func obj_mesh(n: String) -> ArrayMesh:
+	var f := bytes("f:" + n).to_float32_array()
+	var c := f.size() / 7
+	var v := PackedVector3Array(); var nn := PackedVector3Array()
+	v.resize(c); nn.resize(c)
+	for i in c:
+		v[i] = Vector3(f[i * 7], f[i * 7 + 1], f[i * 7 + 2])
+		nn[i] = Vector3(f[i * 7 + 3], f[i * 7 + 4], f[i * 7 + 5])
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = v; a[Mesh.ARRAY_NORMAL] = nn; a[Mesh.ARRAY_INDEX] = indices("j:" + n)
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	return m
+func flat_mesh(n: String) -> ArrayMesh: # مدرجات وشبكة: مكان، إحداثي، اتجاه
+	var f := bytes(n).to_float32_array()
+	var c := f.size() / 9
+	var v := PackedVector3Array(); var nn := PackedVector3Array(); var u := PackedFloat32Array()
+	v.resize(c); nn.resize(c); u.resize(c * 4)
+	for i in c:
+		v[i] = Vector3(f[i * 9], f[i * 9 + 1], f[i * 9 + 2])
+		nn[i] = Vector3(f[i * 9 + 6], f[i * 9 + 7], f[i * 9 + 8])
+		for k in 3: u[i * 4 + k] = f[i * 9 + 3 + k]
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = v; a[Mesh.ARRAY_NORMAL] = nn; a[Mesh.ARRAY_CUSTOM0] = u
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	return m
+func man_mesh(n: String) -> ArrayMesh:
+	var b := bytes("m:" + n)
+	var c := b.size() / 48
+	var v := PackedVector3Array(); var nn := PackedVector3Array(); var uv := PackedVector2Array(); var bo := PackedInt32Array(); var w := PackedFloat32Array(); var c0 := PackedFloat32Array(); var c1 := PackedFloat32Array()
+	v.resize(c); nn.resize(c); uv.resize(c); bo.resize(c * 4); w.resize(c * 4); c0.resize(c * 4); c1.resize(c * 4)
+	for i in c:
+		var o := i * 48
+		v[i] = Vector3(b.decode_float(o), b.decode_float(o + 4), b.decode_float(o + 8))
+		nn[i] = Vector3(b.decode_s8(o + 12), b.decode_s8(o + 13), b.decode_s8(o + 14)).normalized()
+		for k in 4:
+			bo[i * 4 + k] = b[o + 16 + k]
+			w[i * 4 + k] = b[o + 20 + k] / 255.0
+		uv[i] = Vector2(b.decode_float(o + 28), b.decode_float(o + 32))
+		for k in 3: c0[i * 4 + k] = b.decode_float(o + 36 + k * 4)
+		c0[i * 4 + 3] = b[o + 24] + b[o + 25] / 260.0
+		c1[i * 4] = nn[i].y; c1[i * 4 + 1] = v[i].y; c1[i * 4 + 2] = nn[i].z; c1[i * 4 + 3] = nn[i].x
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = v; a[Mesh.ARRAY_NORMAL] = nn; a[Mesh.ARRAY_TEX_UV] = uv; a[Mesh.ARRAY_BONES] = bo; a[Mesh.ARRAY_WEIGHTS] = w; a[Mesh.ARRAY_CUSTOM0] = c0; a[Mesh.ARRAY_CUSTOM1] = c1; a[Mesh.ARRAY_INDEX] = indices("i:" + n)
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT))
+	m.custom_aabb = AABB(Vector3(-80, -3, -60), Vector3(160, 12, 120))
+	return m
+
+func make_man() -> Dictionary:
+	var s := Skeleton3D.new()
+	add_child(s)
+	for i in 16: s.add_bone("b%d" % i)
+	var o := {"s": s, "far": null, "lk": null, "on": true}
+	for k in ["body", "head", "hair", "sb", "sh"]:
+		var m := MeshInstance3D.new()
+		s.add_child(m)
+		m.skin = skin
+		m.skeleton = NodePath("..")
+		m.material_override = mats.SHADOW if k[0] == "s" else mats.MAN
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		o[k] = m
+	o.sb.mesh = meshes.body_lo
+	o.sh.mesh = meshes.head_lo
+	return o
+
+# شكل اللاعب: ألوان الطقم والبشرة والشعر
+func look(p: Dictionary, kit: Dictionary, boots := ["#17181a", "#f2f2f2"], gloves := "#e9e9e9") -> Dictionary:
+	var l = p.look
+	var gk: bool = p.pos == "GK"
+	var nc := "#14161a" if lum(kit.c1) > .32 else "#ffffff"
+	var v := func(h: String, w: float) -> Vector4:
+		var c := lin(h)
+		return Vector4(c.x, c.y, c.z, w)
+	var pid := int(p.get("id", 0))
+	var f3 := 0 if l.sk < 2 else (2 if l.sk < 4 else 4)
+	return {"h": float(l.h), "bw": 1.0 + (l.h - 1.0) * .4, "gk": gk, "face": f3 + pid % 2, "hs": int(l.hs),
+		"par": {"p_c1": v.call(kit.c1, kit.pat), "p_c2": v.call(kit.c2, p.get("num", 0)), "p_sh": v.call(kit.c3, 1.0 if gk else 0.0), "p_so": v.call(kit.so, l.bd), "p_sk": v.call(D.SKINS[l.sk], l.hs), "p_hc": v.call(D.HAIRC[l.hc], fmod(pid * .618, 1.0)), "p_gd": v.call(kit.c2, 0), "p_bt": v.call(boots[0], 0), "p_b2": v.call(boots[1], 0), "p_nc": v.call(nc, 0), "p_gl": v.call(gloves, 0)}}
+
+func draw_man(i: int, key, live: bool, x: float, z: float, a: float, lk: Dictionary, st: int, T: float, ph: float, sp: float, ex: float, t: float, y0 := 0.0) -> void:
+	var m: Dictionary = men[i]
+	if not recs.has(key): recs[key] = Rig.rec(x, z, a)
+	var r: Dictionary = recs[key]
+	if not r.has("y"): r.y = null
+	if live: # اللي برّه الكادر ما يتحسبش
+		var away := not seen(Vector3(x, 1.0, z))
+		if away:
+			m.s.visible = false
+			r.wait = r.get("wait", 0.0) + rig.fdt
+			return
+	var keep: float = rig.fdt
+	rig.fdt = minf(.1, keep + r.get("wait", 0.0))
+	r.wait = 0.0
+	rig.player(r, live, x, z, a, lk, st, T, ph, sp, ex, t, y0)
+	rig.fdt = keep
+	var s: Skeleton3D = m.s
+	s.visible = true
+	for b in 16: s.set_bone_pose(b, rig.B[b])
+	var far: bool = cam.position.distance_to(Vector3(x, 1, z)) * tan(deg_to_rad(cam.fov) * .5) * 2.0 > (4.0 if low else 7.5)
+	if m.lk != lk or m.far != far:
+		m.far = far
+		var lo := "_lo" if far else ""
+		m.body.mesh = meshes["body" + lo]
+		m.head.mesh = meshes.head_lo if far else meshes["head%d" % lk.face]
+		m.hair.visible = lk.hs > 0
+		if lk.hs > 0: m.hair.mesh = meshes["hair_" + HAIR[lk.hs] + lo]
+		if m.lk != lk:
+			m.lk = lk
+			for n in [m.body, m.head, m.hair]:
+				for k in lk.par: n.set_instance_shader_parameter(k, lk.par[k])
+	m.body.set_instance_shader_parameter("p_v", Vector4(clampf(r.vx, -9, 9), 0, clampf(r.vz, -9, 9), i) if live else Vector4(0, 0, 0, i))
+	m.sb.visible = not low
+	m.sh.visible = not low
+func seen(p: Vector3) -> bool:
+	var q := cam.global_transform.affine_inverse() * p
+	if q.z > 1.0: return false
+	var vp := get_viewport().get_visible_rect().size
+	var h := tan(deg_to_rad(cam.fov) * .5) * -q.z
+	return absf(q.y) < h + 2.5 and absf(q.x) < h * vp.x / maxf(1.0, vp.y) + 3.0
+func hide_from(i: int) -> void:
+	for k in range(i, men.size()): men[k].s.visible = false
+
+func set_ball(p: Vector3, r := 0.13, show := true) -> void:
+	ball.visible = show
+	ball_sh.visible = show
+	var d := p - last_ball
+	d.y = 0
+	var q := ball.transform.basis.orthonormalized()
+	if d.length() > .0005 and d.length() < 2.0: q = Basis(Vector3(d.z, 0, -d.x).normalized(), d.length() / r) * q
+	last_ball = p
+	ball.transform = Transform3D(q.scaled(Vector3(r, r, r)), p)
+	ball_sh.transform = ball.transform
+
+func set_time(i: int) -> void:
+	var e = TIMES[i]
+	for k in mats:
+		var m: ShaderMaterial = mats[k]
+		m.set_shader_parameter("uSun", e.sun.normalized()); m.set_shader_parameter("uSunC", e.sc); m.set_shader_parameter("uSky", e.sky); m.set_shader_parameter("uGnd", e.gnd)
+		m.set_shader_parameter("uFogC", e.fog); m.set_shader_parameter("uFog", e.fd); m.set_shader_parameter("uNight", e.n)
+	mats.SHADOW.set_shader_parameter("uSh", e.sh); mats.SHADOW.set_shader_parameter("uA", e.sa)
+	mats.SKY.set_shader_parameter("uZ", e.z); mats.SKY.set_shader_parameter("uHz", e.hz)
+func set_crowd(a: String, b: String, c: String) -> void:
+	mats.WORLD.set_shader_parameter("uC1", lin(a)); mats.WORLD.set_shader_parameter("uC2", lin(b)); mats.WORLD.set_shader_parameter("uC3", lin(c))
+func excite(v: float) -> void: mats.WORLD.set_shader_parameter("uExc", v)
+
+# حلقات وعلامات على الأرض
+func mark(kind: String, p: Vector3, s: float, c: Color) -> void:
+	if mk_used >= marks.size():
+		var n := MeshInstance3D.new()
+		var mt := StandardMaterial3D.new()
+		mt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mt.cull_mode = BaseMaterial3D.CULL_DISABLED
+		n.material_override = mt
+		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(n)
+		marks.append(n)
+	var m: MeshInstance3D = marks[mk_used]
+	mk_used += 1
+	if not meshes.has("ring"):
+		var t := TorusMesh.new()
+		t.inner_radius = .37; t.outer_radius = .47; t.rings = 28; t.ring_segments = 3
+		meshes.ring = t
+		var y := CylinderMesh.new()
+		y.top_radius = .13; y.bottom_radius = 0.0; y.height = .2; y.radial_segments = 10; y.rings = 1
+		meshes.tri = y
+	m.mesh = meshes[kind]
+	m.transform = Transform3D(Basis.from_scale(Vector3(s, s * (.12 if kind == "ring" else 1.0), s)), p)
+	m.material_override.albedo_color = c
+	m.visible = true
+func marks_begin() -> void: mk_used = 0
+func marks_end() -> void:
+	for i in range(mk_used, marks.size()): marks[i].visible = false
+
+func look_from(e: Vector3, t: Vector3, f: float, ox := 0.0, oy := 0.0) -> void:
+	cam.look_at_from_position(e, t)
+	cam.fov = rad_to_deg(f)
+	if ox != 0.0 or oy != 0.0:
+		var vp := get_viewport().get_visible_rect().size
+		var h := tan(f * .5)
+		cam.position += cam.basis * Vector3(-ox * h * vp.x / maxf(1.0, vp.y), -oy * h, 0) * e.distance_to(t)
+	sky.position = cam.position
+
+func _process(dt: float) -> void:
+	if hit.w > .001:
+		hit.w *= pow(.12, dt)
+		mats.NET.set_shader_parameter("uHit", hit)

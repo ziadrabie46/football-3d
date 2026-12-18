@@ -1,0 +1,63 @@
+name: iOS IPA
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  GODOT: 4.8-stable
+  APP: Football3D
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Godot 4.8 + iOS template (official builds)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/g" && cd "$RUNNER_TEMP/g"
+          get() { gh release download "$GODOT" -R godotengine/godot-builds -p "$1" -O "$3" || curl -fL --retry 3 -o "$3" "$2"; }
+          D="https://downloads.godotengine.org/?version=4.8&flavor=stable"
+          get "Godot_v${GODOT}_macos.arm64.zip" "$D&slug=macos.arm64.zip&platform=macos.arm64" godot.zip
+          get "Godot_v${GODOT}_export_templates.tpz" "$D&slug=export_templates.tpz&platform=templates" t.tpz
+          unzip -q godot.zip && rm godot.zip
+          T="$HOME/Library/Application Support/Godot/export_templates/4.8.stable"
+          mkdir -p "$T" && unzip -j -q t.tpz templates/ios.zip templates/version.txt -d "$T" && rm t.tpz
+          echo "BIN=$(find "$PWD" -path '*.app/Contents/MacOS/*' -type f -perm +111 | head -1)" >> "$GITHUB_ENV"
+      - name: Import and smoke test
+        run: |
+          set -euo pipefail
+          "$BIN" --version
+          "$BIN" --headless --path . --import
+          "$BIN" --headless --path . --quit-after 120 2>&1 | tee run.log
+          if grep -q "SCRIPT ERROR" run.log; then exit 1; fi
+      - name: Export the Xcode project
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          "$BIN" --headless --path . --export-release "iOS" "build/$APP.ipa"
+          test -d "build/$APP.xcodeproj" && test -s "build/$APP.pck"
+      - name: Build without signing
+        run: |
+          set -euo pipefail
+          cd build
+          xcodebuild -project "$APP.xcodeproj" -scheme "$APP" -configuration Release -sdk iphoneos \
+            -destination "generic/platform=iOS" -archivePath "$RUNNER_TEMP/$APP.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" archive
+      - name: Package the IPA
+        run: |
+          set -euo pipefail
+          A=$(ls -d "$RUNNER_TEMP/$APP.xcarchive/Products/Applications/"*.app)
+          lipo -info "$A/$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$A/Info.plist")" | grep arm64
+          test -s "$A/$APP.pck"
+          mkdir Payload && cp -R "$A" Payload/ && zip -qry "$APP.ipa" Payload && ls -lh "$APP.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Football3D-ipa
+          path: Football3D.ipa
+      - name: Release
+        if: github.ref == 'refs/heads/main'
+        run: gh release create "ios-${GITHUB_RUN_NUMBER}" "$APP.ipa" --title "iOS ${GITHUB_RUN_NUMBER}" --notes "Unsigned IPA. Install with AltStore or Sideloadly."
