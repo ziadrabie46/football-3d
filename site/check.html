@@ -1,0 +1,16 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>فحص السيرفر</title>
+<style>body{font:18px system-ui;background:#0c1417;color:#f4f7ee;padding:20px}li{margin:6px 0}</style><h1>فحص السيرفر</h1><ol id="o"></ol><p id="e">شغال</p>
+<script>
+const o=document.getElementById('o'),T=performance.now(),say=(n,c,x='')=>{const l=document.createElement('li');l.textContent=(c?'سليم: ':'عطل: ')+n+' '+x;o.append(l)};
+const P=async b=>{const t=performance.now();const r=await(await fetch('/api/g',{method:'POST',body:JSON.stringify(b)})).json();r.ms=Math.round(performance.now()-t);return r};
+const C=tk=>new Promise((ok,no)=>{const w=new WebSocket(location.origin.replace('http','ws')+'/api/g');w.binaryType='arraybuffer';w.q=[];w.f=[];w.onmessage=e=>{const m=typeof e.data==='string'?JSON.parse(e.data):{a:'bin',n:e.data.byteLength};const i=w.f.findIndex(x=>x[0]===m.a);i>=0?w.f.splice(i,1)[0][1](m):w.q.push(m)};w.get=a=>{const i=w.q.findIndex(m=>m.a===a);return i>=0?Promise.resolve(w.q.splice(i,1)[0]):new Promise((y,n)=>{w.f.push([a,y]);setTimeout(()=>n(Error('timeout '+a)),12000)})};w.s=x=>w.send(JSON.stringify(x));w.onerror=()=>no(Error('ws'));w.onopen=async()=>{w.s({a:'auth',tk,sq:{n:'t'}});await w.get('in');ok(w)}});
+(async()=>{const r=()=>'chk'+Math.random().toString(36).slice(2,9),p='chk'+Math.random();let a,b;try{
+const n=r();a=await P({a:'reg',u:n,p});say('تسجيل',!!a.tk,a.e||a.ms+'ms');b=await P({a:'reg',u:r(),p});say('تسجيل تاني',!!b.tk,b.e||b.ms+'ms');
+const s=await P({a:'save',tk:a.tk,prof:{v:2,co:777}});say('حفظ',s.ok,s.e||s.ms+'ms');const l=await P({a:'in',u:n,p});say('دخول والبيانات راجعة',l.me?.prof?.co===777,l.e||l.ms+'ms');
+const x=await C(a.tk),y=await C(b.tk);x.s({a:'mk',type:1});const m=await x.get('room');y.s({a:'jn',code:m.code});const g=await Promise.race([y.get('go'),y.get('e')]);say('أوضة بكود',g.a==='go',g.e||'');
+let t=performance.now(),k=0;for(;k<10;k++){x.send(new Uint8Array(700));await y.get('bin');y.s({a:'d',d:{k:1}});await x.get('d')}say('ماتش مباشر',true,'رايح جاي '+Math.round((performance.now()-t)/10)+'ms');
+x.s({a:'end',sc:[2,1]});y.s({a:'end',sc:[1,2]});say('نتيجة',(await y.get('res')).sc.join()==='1,2');x.close();y.close();
+}catch(e){say('توقف',false,e.message)}
+for(const u of [a,b])if(u?.tk){const d=await P({a:'del',tk:u.tk,p});say('مسح حساب الفحص',d.ok,d.e||'')}
+document.getElementById('e').textContent='خلص في '+Math.round((performance.now()-T)/1000)+' ثانية'})()
+</script></html>

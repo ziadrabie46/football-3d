@@ -115,6 +115,12 @@ const API = {
     if (!u || !same(h, u.h)) throw err('bad');
     return { tk: token(D, k), me: me(u, DS(b.ds)) };
   },
+  async del(b, ip) { // صاحب الحساب بيمسحه بالباسورد
+    gate('x' + ip, 10, 6e5);
+    const D = await pull(), k = who(D, b.tk);
+    if (!same(hash(b.p || '', D.users[k].s1), D.users[k].h)) throw err('bad');
+    return mut(D => { delete D.users[k]; for (const i in D.lg) { const L = D.lg[i]; if (L.m.length === 1 && L.m[0] === k) delete D.lg[i]; } return { ok: 1 }; });
+  },
   async get(b) { const D = await pull(), k = who(D, b.tk); return { me: me(D.users[k], DS(b.ds)) }; },
   async save(b) {
     const D0 = await pull(), k = who(D0, b.tk), ds = DS(b.ds); gate('s' + k, 40, 6e5);
