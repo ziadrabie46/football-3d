@@ -33,6 +33,7 @@ html,body{margin:0;height:100%;background:#090f12;color:#fff;overflow:hidden;tou
   const fail = e => { console.error(e); msg.textContent = 'اللعبة ما فتحتش على المتصفح ده. جرّب تقفل الصفحة وتفتحها تاني.'; };
   addEventListener('gesturestart', e => e.preventDefault());
   addEventListener('contextmenu', e => e.preventDefault());
+  addEventListener('hashchange', () => { if (/[#&]k=/.test(location.hash)) location.reload(); }); // الرابط اتفتح والصفحة شغالة
   const miss = Engine.getMissingFeatures({ threads: false }).filter(m => !/secure/i.test(m));
   if (miss.length) fail(miss.join(' '));
   else boot().catch(fail);
@@ -49,7 +50,7 @@ html,body{margin:0;height:100%;background:#090f12;color:#fff;overflow:hidden;tou
   async function boot() {
     // النسخة الكاملة: ملف مقفول بيتفتح بالكود بس، والكود بيتحفظ على الجهاز
     let key = null; if (true) { try { const h = new URLSearchParams(location.hash.slice(1)).get('k'); if (h) { localStorage.setItem('fb_k', h.toUpperCase()); history.replaceState(null, '', location.pathname); } key = localStorage.getItem('fb_k'); } catch {} }
-    const TOTAL = 39941872 + (key ? 3017071 : 0); let got = 0;
+    const TOTAL = 39942171 + (key ? 3017071 : 0); let got = 0;
     const add = n => { got += n; const p = Math.min(100, Math.round(got / TOTAL * 100)); fill.style.width = p + '%'; if (p >= 99) msg.textContent = 'ثواني والماتش يبدأ'; };
     const text = new TextDecoder(), enc = new TextEncoder();
     const wasm = get('index.wasm', add), scripts = get('game/scripts.json', add).then(u => JSON.parse(text.decode(u)));

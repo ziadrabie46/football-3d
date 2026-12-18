@@ -647,10 +647,12 @@ func scr_acc() -> void:
 	if form.new: fl.call("الباسورد تاني", "p2", true)
 	v.add_child(M.btn("اعمل الحساب" if form.new else "ادخل", func(): sign_(form.new), true, 32))
 	v.add_child(M.para("اكتب باسورد مش مستخدمه في حتة تانية. مفيش إيميل، فلو نسيته مش هينفع يرجع." if form.new else "ادخل بنفس الاسم والباسورد من أي جهاز وهتلاقي فريقك.", 19))
+	code_btn(v)
 	if srv == "": v.add_child(M.para("النسخة دي من غير سيرفر: حسابك هيتحفظ على الجهاز ده بس، والأونلاين مش شغال فيها.", 19, YEL))
 func scr_newc() -> void:
 	var v: VBoxContainer = M.panel(.9, "اختار ناديك")
 	v.add_child(M.para("هتبدأ بطقم النادي و4 من لاعيبته ومعاهم ناشئين، وتجمع النجوم بالعملات والبكجات.", 22))
+	code_btn(v)
 	var g := GridContainer.new()
 	g.columns = 5 if D.CLUBS.size() > 10 else 4
 	for k in ["h_separation", "v_separation"]: g.add_theme_constant_override(k, 10)
@@ -1115,7 +1117,7 @@ func scr_more() -> void:
 	enter()
 	var v := shell("المزيد", "more")
 	v.add_child(cols([tk("الترتيب", "رتبتك: " + rname(), "medal", M.go.bind("top")), tk("المدربين", "خطط وقدرات زيادة", "coach", M.go.bind("coach")), tk("الإعدادات", "الجودة والصوت والتحكم", "gear", M.go.bind("settings"))]))
-	if ds == "g" and OS.has_feature("web") and srv != "": v.add_child(tk("النسخة الكاملة", "معاك كود؟ افتح الـ20 نادي والمدربين", "bolt", M.go.bind("full"), {"h": 84}))
+	code_btn(v)
 	v.add_child(head2("أوضاع بالأندية الأصلية، من غير عملات"))
 	var q := func(k: String) -> Callable: return func():
 		leave()
@@ -1132,8 +1134,7 @@ func scr_more() -> void:
 		M.go("edit")]]
 	for i in range(0, L.size(), 5): v.add_child(cols(L.slice(i, i + 5).map(func(z): return tk(z[0], z[1], z[2], z[3], {"post": true, "h": 168, "z": 23}))))
 func scr_full() -> void:
-	var v := shell("النسخة الكاملة", "more", "more")
-	var x := sheet(v)
+	var x: VBoxContainer = M.panel(.56, "الأندية واللاعيبة الحقيقيين")
 	x.add_child(M.para("اكتب الكود واللعبة هتفتح من جديد بالـ20 نادي. بيتكتب مرة واحدة على كل جهاز.", 23))
 	var c := {"c": ""}
 	var e: LineEdit = M.field("", func(z): c.c = z, 16)
@@ -1144,6 +1145,9 @@ func scr_full() -> void:
 		if k.length() < 8: return
 		touch()
 		JavaScriptBridge.eval("localStorage.setItem('fb_k','%s');setTimeout(()=>location.reload(),900)" % k), true)]))
+	x.add_child(M.btn("رجوع", M.go.bind("home"), false, 24))
+func code_btn(v: VBoxContainer) -> void: # بيظهر بس لو النسخة لسه مش مفتوحة بالكود
+	if ds == "g" and srv != "" and (OS.has_feature("web") or OS.get_environment("FB_SRV") != ""): v.add_child(tk("عايز الأندية واللاعيبة الحقيقيين؟", "اكتب الكود مرة واحدة", "bolt", M.go.bind("full"), {"h": 84, "z": 25}))
 func acc_row(v: VBoxContainer) -> void: # في الإعدادات
 	if not S.acc is Dictionary: return
 	v.add_child(M.row([M.text("حسابك: %s%s" % [S.acc.u, "" if online() else " (على الجهاز ده)"], 24, Color.WHITE, true), M.btn("سجّل خروج", logout, false, 22)]))
