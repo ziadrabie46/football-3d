@@ -632,7 +632,7 @@ func scr_settings() -> void:
 	v.add_child(opts("وقت الماتش", "time", [[0, "نهار"], [1, "غروب"], [2, "ليل"]]))
 	v.add_child(opts("الجو", "rain", [[0, "ناشف"], [1, "مطر"], [2, "على حسب الحظ"]]))
 	v.add_child(opts("الملعب", "place", [[0, "كبير"], [1, "وسط"], [2, "ملعب الحي"]]))
-	v.add_child(opts("الجودة", "low", [[0, "عالية"], [1, "خفيفة"]]))
+	v.add_child(opts("جودة الرسم", "q", [[0, "خفيفة"], [1, "وسط"], [2, "عالية"], [3, "خارقة"]]))
 	v.add_child(opts("الصوت", "snd", [[1, "شغال"], [0, "مقفول"]]))
 	v.add_child(opts("المعلق", "talk", [[1, "شغال"], [0, "مقفول"]]))
 	v.add_child(opts("إعادة الأهداف", "rep", [[1, "شغالة"], [0, "مقفولة"]]))
@@ -786,7 +786,11 @@ func scr_editp() -> void:
 	one.call("البشرة", "look.sk", D.SKINS, int(p.look.sk))
 	one.call("الشعر", "look.hs", ["أصلع", "قصير", "أفرو", "موهوك", "ديل", "كعكة", "فيد"], int(p.look.hs))
 	one.call("لون الشعر", "look.hc", D.HAIRC, int(p.look.hc))
-	one.call("الدقن", "look.bd", ["من غير", "بدقن"], int(p.look.bd))
+	one.call("الدقن", "look.bd", ["من غير", "كاملة", "سكسوكة", "خفيفة"], int(p.look.bd))
+	one.call("شكل الوش", "look.fc", range(View.FACE.size()).map(func(i): return str(i + 1)), int(p.look.get("fc", -1)))
+	one.call("الجسم", "look.bl", ["رفيع", "عادي", "قوي"], int(p.look.get("bl", -1)))
+	one.call("الكم", "look.ls", ["قصير", "طويل"], int(p.look.get("ls", -1)))
+	one.call("وشم", "look.tt", ["من غير", "دراع شمال", "دراع يمين"], int(p.look.get("tt", -1)))
 	var sl := func(title: String, key: String, lo: float, hi: float, cur: float, stp := 1.0):
 		var l := text(title, 22)
 		l.custom_minimum_size.x = 130
@@ -885,13 +889,16 @@ func scr_cup() -> void:
 		go("cup")), btn("رجوع", go.bind("home"))]))
 
 func spd() -> float: return [.84, .94, 1.08][S.set.spd]
+func top_res() -> float: # دقة الرسم حسب الجودة وشاشة الجهاز
+	var h := maxf(1.0, float(get_window().size.y if get_window().size.x > get_window().size.y else get_window().size.x))
+	return [clampf(620.0 / h, .45, 1.0), clampf(960.0 / h, .7, 1.0), 1.0, 1.0][S.set.q]
 func apply() -> void:
 	snd.on = S.set.snd == 1
 	snd.talk = S.set.talk == 1
 	if not snd.on or not snd.talk: snd.hush()
 	view.set_time(S.set.time)
-	view.low = S.set.low == 1
-	res = .75 if view.low else 1.0
+	view.set_quality(S.set.q)
+	res = top_res()
 	get_viewport().scaling_3d_scale = res
 	view.set_ball_style(S.set.ball)
 	pad.zoom = [.86, 1.0, 1.16][S.set.pad]
@@ -1858,8 +1865,8 @@ func quality(dt: float) -> void: # لو الموبايل بيسخن أو بيب�
 	if fps[0] < 2.5: return
 	var f: float = fps[1] / fps[0]
 	fps = [0.0, 0]
-	if f < 44 and res > .55: res = maxf(.55, res - .1)
-	elif f > 57 and res < (.75 if view.low else 1.0): res = minf(.75 if view.low else 1.0, res + .04)
+	if f < 44 and res > .5: res = maxf(.5, res - .1)
+	elif f > 57 and res < top_res(): res = minf(top_res(), res + .04)
 	if absf(get_viewport().scaling_3d_scale - res) > .01: get_viewport().scaling_3d_scale = res
 func at(v: PackedFloat32Array, p) -> Vector3:
 	var j: int = 3 + G.m.P.find(p) * 8

@@ -39,6 +39,13 @@ var town := MultiMeshInstance3D.new()
 var flag2: Array = [] # رايات المساعدين
 var card := MeshInstance3D.new()
 var tier := 1.0
+var q := 1 # 0 خفيفة، 1 وسط، 2 عالية، 3 خارقة
+var beams: Array = []
+var grass := MultiMeshInstance3D.new()
+var gat := Vector3.INF
+var night := false
+var post := CanvasLayer.new()
+const FACE := [[0.0, 0.0, 0.0, 0.0], [1.0, .4, .3, .5], [-.9, .7, -.5, .6], [.5, -.7, 1.0, -.4], [-.6, -.5, .4, 1.0], [1.2, .9, -.3, -.2], [-.2, 1.0, .9, .3], [.7, .1, -.8, 1.1]] # فك، خدود، مناخير، دقن
 const BALLS := [["#f7f7f2", "#15171a"], ["#ffd21f", "#1a2a6c"], ["#ff5a1f", "#ffffff"], ["#57e0c0", "#5a1fa0"], ["#e8b02c", "#3a2400"]]
 
 static func lin(h: String) -> Vector3:
@@ -81,7 +88,8 @@ func build() -> void:
 	for i in 16:
 		var m = head.rig.ib[i]
 		skin.add_bind(i, Transform3D(Vector3(m[0], m[4], m[8]), Vector3(m[1], m[5], m[9]), Vector3(m[2], m[6], m[10]), Vector3(m[3], m[7], m[11])))
-	var codes := {"MAN": Sh.MAN, "SHADOW": Sh.SHADOW, "FIELD": Sh.FIELD, "WORLD": Sh.WORLD, "NET": Sh.NET, "SKY": Sh.SKY, "FLAG": Sh.FLAG, "GLOW": Sh.GLOW, "BLOCK": Sh.BLOCK}
+	var codes := {"MAN": Sh.MAN, "SHADOW": Sh.SHADOW, "FIELD": Sh.FIELD, "WORLD": Sh.WORLD, "NET": Sh.NET, "SKY": Sh.SKY, "FLAG": Sh.FLAG, "GLOW": Sh.GLOW, "BLOCK": Sh.BLOCK, "BEAM": Sh.BEAM, "GRASS": Sh.GRASS}
+	for i in 2: codes["SHADE%d" % i] = Sh.SHADOW.replace("compare_not_equal, 1;", "compare_not_equal, %d;" % (i + 2))
 	for k in codes: mats[k] = mat(codes[k])
 	mats.MAN.set_shader_parameter("uNum", texture("num.png", true))
 	mats.MAN.set_shader_parameter("uFace", texture("face.png"))
@@ -182,6 +190,70 @@ func build_extra() -> void:
 	town.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	town.visible = false
 	add_child(town)
+	# الجودة الخارقة: أشعة الكشافات ونجيلة مجسمة حوالين الكاميرا القريبة
+	var cy := CylinderMesh.new()
+	cy.top_radius = 1.6
+	cy.bottom_radius = 15.0
+	cy.height = 62.0
+	cy.radial_segments = 20
+	cy.rings = 6
+	cy.cap_top = false
+	cy.cap_bottom = false
+	for g in glows:
+		var n := MeshInstance3D.new()
+		n.mesh = cy
+		n.material_override = mats.BEAM
+		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var p: Vector3 = g.position
+		var to := Vector3(p.x * .22, 0, p.z * .12)
+		var up := (p - to).normalized()
+		var sx := up.cross(Vector3.FORWARD).normalized()
+		n.transform = Transform3D(Basis(sx, up, sx.cross(up)), p - up * 31.0)
+		n.visible = false
+		n.sorting_offset = 8.0
+		add_child(n)
+		beams.append(n)
+	var am := ArrayMesh.new()
+	var ar := []
+	ar.resize(Mesh.ARRAY_MAX)
+	var gv := PackedVector3Array()
+	var gu := PackedVector2Array()
+	for i in 5: # خصلة من 5 ورقات
+		var an := i * 2.4
+		var of := Vector3(sin(an), 0, cos(an)) * .022
+		var sd := Vector3(cos(an * 1.7), 0, sin(an * 1.7)) * .0055
+		var tp := of * 1.9 + Vector3(0, .036 + .006 * (i % 3), 0)
+		for x in [[of - sd, 0.0], [of + sd, 0.0], [tp, 1.0]]:
+			gv.append(x[0])
+			gu.append(Vector2(0, x[1]))
+	ar[Mesh.ARRAY_VERTEX] = gv
+	ar[Mesh.ARRAY_TEX_UV] = gu
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ar)
+	var gm := MultiMesh.new()
+	gm.transform_format = MultiMesh.TRANSFORM_3D
+	gm.mesh = am
+	gm.instance_count = 9000
+	for i in 9000:
+		var rr := sqrt(R.randf()) * 6.5
+		var an := R.randf() * TAU
+		gm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, R.randf() * TAU).scaled(Vector3.ONE * R.randf_range(.75, 1.2)), Vector3(cos(an) * rr, 0, sin(an) * rr)))
+	grass.multimesh = gm
+	grass.material_override = mats.GRASS
+	grass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	grass.visible = false
+	add_child(grass)
+	var pr := ColorRect.new()
+	pr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var ps := Shader.new()
+	ps.code = Sh.POST
+	var pm2 := ShaderMaterial.new()
+	pm2.shader = ps
+	pr.material = pm2
+	post.layer = -1
+	post.visible = false
+	post.add_child(pr)
+	add_child(post)
 	for k in 2:
 		var fl := Node3D.new()
 		var st := CylinderMesh.new()
@@ -220,6 +292,15 @@ func set_place(st: int, wet_: bool) -> void: # 0 كبير، 1 وسط، 2 ملع�
 	town.visible = st > 0
 	rain.visible = wet
 	rain.emitting = wet
+func set_quality(x: int) -> void:
+	q = x
+	low = x == 0
+	for k in mats: mats[k].set_shader_parameter("uQ", float(x))
+	mats.WORLD.set_shader_parameter("uLow", 1.0 if low else 0.0)
+	get_viewport().msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_4X][x]
+	post.visible = x > 1
+	for b in beams: b.visible = night and x > 2
+	if x < 3: grass.visible = false
 func set_ball_style(i: int) -> void:
 	ball.material_override.set_shader_parameter("uA", lin(BALLS[i][0]))
 	ball.material_override.set_shader_parameter("uB", lin(BALLS[i][1]))
@@ -443,16 +524,18 @@ func make_man() -> Dictionary:
 	o.mh = mats.MAN.duplicate()
 	mats["man%d" % mats.size()] = o.mb
 	mats["man%d" % mats.size()] = o.mh
-	for k in ["body", "head", "hair", "sb", "sh"]:
+	for k in ["body", "head", "hair", "sb", "sh", "s0", "s1"]:
 		var m := MeshInstance3D.new()
 		s.add_child(m)
 		m.skin = skin
 		m.skeleton = NodePath("..")
-		m.material_override = mats.SHADOW if k[0] == "s" else (o.mb if k == "body" else o.mh)
+		m.material_override = mats["SHADE" + k[1]] if k in ["s0", "s1"] else mats.SHADOW if k[0] == "s" else (o.mb if k == "body" else o.mh)
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		o[k] = m
 	o.sb.mesh = meshes.body_lo
 	o.sh.mesh = meshes.head_lo
+	o.s0.mesh = meshes.body_lo
+	o.s1.mesh = meshes.body_lo
 	return o
 
 # شكل اللاعب: ألوان الطقم والبشرة والشعر
@@ -465,8 +548,11 @@ func look(p: Dictionary, kit: Dictionary, boots := ["#17181a", "#f2f2f2"], glove
 		return Vector4(c.x, c.y, c.z, w)
 	var pid := int(p.get("id", 0))
 	var f3 := 0 if l.sk < 2 else (2 if l.sk < 4 else 4)
-	return {"h": float(l.h), "bw": 1.0 + (l.h - 1.0) * .4, "gk": gk, "face": f3 + pid % 2, "hs": int(l.hs),
-		"par": {"p_c1": v.call(kit.c1, kit.pat), "p_c2": v.call(kit.c2, p.get("num", 0)), "p_sh": v.call(kit.c3, 1.0 if gk else 0.0), "p_so": v.call(kit.so, l.bd), "p_sk": v.call(D.SKINS[l.sk], l.hs), "p_hc": v.call(D.HAIRC[l.hc], fmod(pid * .618, 1.0)), "p_gd": v.call(kit.c2, 0), "p_bt": v.call(boots[0], 0), "p_b2": v.call(boots[1], 0), "p_nc": v.call(nc, 0), "p_gl": v.call(gloves, 0)}}
+	var fs: Array = FACE[int(l.get("fc", (pid * 5 + int(l.sk) * 3 + int(p.get("num", 0))) % FACE.size())) % FACE.size()]
+	var bl: int = int(l.get("bl", [1, 0, 1, 2, 1][(pid * 3 + int(p.get("num", 0))) % 5]))
+	var tt: int = int(l.get("tt", [0, 1, 0, 0, 2, 0, 0][(pid + int(l.sk)) % 7]))
+	return {"h": float(l.h), "bw": 1.0 + (l.h - 1.0) * .4 + [-.015, 0.0, .022][bl], "gk": gk, "face": f3 + pid % 2, "hs": int(l.hs),
+		"par": {"p_c1": v.call(kit.c1, kit.pat), "p_c2": v.call(kit.c2, p.get("num", 0)), "p_sh": v.call(kit.c3, 1.0 if gk else 0.0), "p_so": v.call(kit.so, l.bd), "p_sk": v.call(D.SKINS[l.sk], l.hs), "p_hc": v.call(D.HAIRC[l.hc], fmod(pid * .618, 1.0)), "p_gd": v.call(kit.c2, 0), "p_bt": v.call(boots[0], 0), "p_b2": v.call(boots[1], 0), "p_nc": v.call(nc, 0), "p_gl": v.call(gloves, 0), "p_fc": Vector4(fs[0], fs[1], fs[2], fs[3]), "p_ex": Vector4(float(l.get("ls", 1 if (pid * 7) % 5 == 0 else 0)), [0.0, 1.0, -1.0][tt], [-1.0, 0.0, 1.15][bl], 1.0 if p.get("cap", false) else 0.0)}}
 
 func draw_man(i: int, key, live: bool, x: float, z: float, a: float, lk: Dictionary, st: int, T: float, ph: float, sp: float, ex: float, t: float, y0 := 0.0) -> void:
 	var m: Dictionary = men[i]
@@ -494,7 +580,7 @@ func draw_man(i: int, key, live: bool, x: float, z: float, a: float, lk: Diction
 		else:
 			flag2[i - 23].visible = true
 			flag2[i - 23].transform = hand
-	var far: bool = cam.position.distance_to(Vector3(x, 1, z)) * tan(deg_to_rad(cam.fov) * .5) * 2.0 > (4.0 if low else 7.5)
+	var far: bool = cam.position.distance_to(Vector3(x, 1, z)) * tan(deg_to_rad(cam.fov) * .5) * 2.0 > [4.0, 7.5, 13.0, 24.0][q]
 	if m.lk != lk or m.far != far:
 		m.far = far
 		var lo := "_lo" if far else ""
@@ -509,6 +595,9 @@ func draw_man(i: int, key, live: bool, x: float, z: float, a: float, lk: Diction
 	m.mb.set_shader_parameter("p_v", Vector4(clampf(r.vx, -9, 9), 0, clampf(r.vz, -9, 9), i) if live else Vector4(0, 0, 0, i))
 	m.sb.visible = not low
 	m.sh.visible = not low
+	var two: bool = q > 2 and night and not far
+	m.s0.visible = two
+	m.s1.visible = two
 func seen(p: Vector3) -> bool:
 	var q := cam.global_transform.affine_inverse() * p
 	if q.z > 1.0: return false
@@ -541,6 +630,10 @@ func set_time(i: int) -> void:
 			e.hz = Vector3(.5, .55, .6)
 			e.z = Vector3(.28, .33, .4)
 			e.sa = .22
+	night = i == 2
+	for b in beams: b.visible = night and q > 2
+	mats.SHADE0.set_shader_parameter("uSh", Vector3(-.62, .85, -.5)); mats.SHADE1.set_shader_parameter("uSh", Vector3(.66, .85, -.48))
+	mats.SHADE0.set_shader_parameter("uA", .17); mats.SHADE1.set_shader_parameter("uA", .15)
 	for k in mats:
 		var m: ShaderMaterial = mats[k]
 		m.set_shader_parameter("uSun", e.sun.normalized()); m.set_shader_parameter("uSunC", e.sc); m.set_shader_parameter("uSky", e.sky); m.set_shader_parameter("uGnd", e.gnd)
@@ -595,6 +688,12 @@ func look_from(e: Vector3, t: Vector3, f: float, ox := 0.0, oy := 0.0) -> void:
 		var k := Time.get_ticks_msec() * .001
 		cam.position += (cam.basis.x * sin(k * 47.0) + cam.basis.y * sin(k * 61.0 + 1.0)) * shake * .1
 	sky.position = cam.position
+	if q > 2: # النجيلة المجسمة بتبان في اللقطات القريبة بس
+		var show_ := e.y < 4.2 and e.distance_to(t) < 12.0
+		grass.visible = show_
+		if show_:
+			var c := t.lerp(e, .25)
+			grass.position = Vector3(snappedf(c.x, .5), .0, snappedf(c.z, .5))
 	if wet: rain.position = cam.position - cam.basis.z * 11.0 + Vector3(0, 8.0, 0)
 
 func _process(dt: float) -> void:

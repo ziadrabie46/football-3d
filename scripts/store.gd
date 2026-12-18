@@ -3,7 +3,7 @@ extends RefCounted
 const D = preload("res://scripts/data.gd")
 var PATH := "user://save.json"
 const RN := ["ربع النهائي", "نصف النهائي", "النهائي"]
-var S := {"me": 0, "op": 3, "k1": "h", "k2": "h", "form": "4-3-3", "lg": null, "cup": null, "hon": [], "set": {"minute": 3, "spd": 1, "diff": 0, "time": 2, "cam": 1, "zoom": 1, "snd": 1, "rep": 1, "low": 0, "aP": 2, "lefty": 0, "pad": 1, "talk": 1, "rain": 2, "place": 0, "ball": 0, "sw": 1, "tut": 0}, "v": 2, "ed": {}, "lu": {}, "car": null, "star": null, "pad": {}, "ch": {"stars": 0, "done": {}}}
+var S := {"me": 0, "op": 3, "k1": "h", "k2": "h", "form": "4-3-3", "lg": null, "cup": null, "hon": [], "set": {"minute": 3, "spd": 1, "diff": 0, "time": 2, "cam": 1, "zoom": 1, "snd": 1, "rep": 1, "low": 0, "aP": 2, "lefty": 0, "pad": 1, "talk": 1, "rain": 2, "place": 0, "ball": 0, "sw": 1, "tut": 0, "q": 1}, "v": 2, "ed": {}, "lu": {}, "car": null, "star": null, "pad": {}, "ch": {"stars": 0, "done": {}}}
 static func whole(x): # أرقام الجيسون بترجع كسور
 	if x is float and x == floorf(x): return int(x)
 	if x is Array: return x.map(func(i): return whole(i))
@@ -68,7 +68,7 @@ func ed_apply(c: int) -> void:
 					o = o.look
 					kk = kk.substr(5)
 				if kk == "n": o.erase("sn")
-				if o.has(kk): o[kk] = (float(x) if kk == "h" else int(x)) if not x is String else (x if x.strip_edges() != "" else o[kk])
+				if o.has(kk) or kk in ["fc", "bl", "ls", "tt"]: o[kk] = (float(x) if kk == "h" else int(x)) if not x is String else (x if x.strip_edges() != "" else o.get(kk, ""))
 			elif k in ["n", "s"]: q[k] = x if str(x).strip_edges() != "" else q[k]
 			elif str(k).begins_with("h") and str(k).length() == 2:
 				var j := int(str(k)[1])

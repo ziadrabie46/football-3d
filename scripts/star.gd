@@ -16,7 +16,7 @@ var note := ""
 var sure := false
 var draft = null
 func X() -> Dictionary: return M.S.star
-func fresh() -> Dictionary: return {"n": NAMES[0], "num": 10, "pos": "FW", "foot": "R", "look": {"sk": 2, "hs": 1, "hc": 0, "bd": 0, "h": 1.0}, "pac": 68, "sho": 66, "pas": 65, "ctl": 67, "def": 55, "sta": 66, "gk": 20, "id": 777, "key": "star"}
+func fresh() -> Dictionary: return {"n": NAMES[0], "num": 10, "pos": "FW", "foot": "R", "look": {"sk": 2, "hs": 1, "hc": 0, "bd": 0, "h": 1.0, "fc": 0, "bl": 1, "ls": 0, "tt": 0}, "pac": 68, "sho": 66, "pas": 65, "ctl": 67, "def": 55, "sta": 66, "gk": 20, "id": 777, "key": "star"}
 func enter() -> void:
 	if inn or M.S.star == null: return
 	inn = true
@@ -221,7 +221,8 @@ func scr_make() -> void:
 			b.custom_minimum_size.y = 52
 			r.append(b)
 		v.add_child(M.row(r))
-	v.add_child(M.row([M.btn("قصة تانية", func(): set_.call("hs", (int(p.look.hs) + 1) % 5), false, 22), M.btn("من غير دقن" if int(p.look.bd) else "بدقن", func(): set_.call("bd", 1 - int(p.look.bd)), false, 22), M.btn("أقصر", func(): set_.call("h", maxf(.92, float(p.look.h) - .02)), false, 22), M.btn("أطول", func(): set_.call("h", minf(1.08, float(p.look.h) + .02)), false, 22)]))
+	v.add_child(M.row([M.btn("قصة تانية", func(): set_.call("hs", (int(p.look.hs) + 1) % 7), false, 22), M.btn("دقن تانية", func(): set_.call("bd", (int(p.look.bd) + 1) % 4), false, 22), M.btn("وش تاني", func(): set_.call("fc", (int(p.look.get("fc", 0)) + 1) % 8), false, 22), M.btn("أقصر", func(): set_.call("h", maxf(.92, float(p.look.h) - .02)), false, 22), M.btn("أطول", func(): set_.call("h", minf(1.08, float(p.look.h) + .02)), false, 22)]))
+	v.add_child(M.row([M.btn(["رفيع", "جسم عادي", "قوي"][int(p.look.get("bl", 1))], func(): set_.call("bl", (int(p.look.get("bl", 1)) + 1) % 3), false, 22), M.btn(["كم قصير", "كم طويل"][int(p.look.get("ls", 0))], func(): set_.call("ls", 1 - int(p.look.get("ls", 0))), false, 22), M.btn(["من غير وشم", "وشم شمال", "وشم يمين"][int(p.look.get("tt", 0))], func(): set_.call("tt", (int(p.look.get("tt", 0)) + 1) % 3), false, 22)]))
 	v.add_child(M.small("ناديك الأول: %s" % D.CLUBS[int(M.S.me)].n))
 	v.add_child(M.row([M.btn("النادي اللي قبله", func():
 		M.S.me = posmod(int(M.S.me) - 1, D.CLUBS.size())
