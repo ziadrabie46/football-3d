@@ -1,6 +1,5 @@
 extends Node
 # الماتش المباشر بين لاعبين: اتصال واحد بالسيرفر، وصاحب الأوضة بيحسب الماتش ويبعت الصورة 20 مرة في الثانية
-const DLY := .11
 const RE := 235.0 # نجدد الاتصال قبل ما السيرفر يقفله
 var M
 var ws: WebSocketPeer = null
@@ -36,6 +35,31 @@ var rh := 0.0
 var tr := 0
 var nx := 0.0 # ميعاد محاولة التجديد الجاية
 var off_ := 0.0
+# سرعة الاستجابة
+var sn := 0 # رقم آخر مكان عصاية
+var gs := 0 # آخر رقم وصل لصاحب الأوضة
+var sent := {}
+var lag := .2 # من حركة العصاية لحد ما تبان على الشاشة
+var jit := .03
+var base := INF
+var dly := .1
+var ping := -1 # بالملي ثانية، للعرض
+var now := 0.0
+var lu := 0.0
+var hs: Array = [] # الحركة المتوقعة في آخر كام جزء من الثانية
+var pv := Vector2.ZERO
+var pa := 0.0
+var po := Vector2.ZERO
+var bo := Vector2.ZERO
+var bw := 0.0
+var pw := 0.0
+var pc = null
+var dp := Vector2.ZERO
+# اتصال مباشر بين الجهازين (ماتش الأصحاب على الموقع بس)
+var rtc = null
+var cu = null # سريع، ممكن لقطة تقع
+var cr = null # مضمون وبالترتيب
+var pin := 0.0
 func url() -> String: return str(M.eco.srv).replace("http", "ws") + "/api/g"
 func mk() -> WebSocketPeer:
 	var w := WebSocketPeer.new()
@@ -61,6 +85,7 @@ func ask(d: Dictionary) -> void: # ابعت طلب، ولو مفيش اتصال 
 		ok = false
 		if not ws: fail("مفيش اتصال بالسيرفر")
 func stop() -> void:
+	p2p_off()
 	if ws: ws.close()
 	if ws2: ws2.close()
 	remove_meta("hi"); remove_meta("h2"); req = {}
@@ -70,9 +95,69 @@ func fail(s: String) -> void:
 	stop()
 	info = s
 	if M.scr == "room": M.go("room")
-func cmd(f: String, a: Array) -> void: tell(ws, {"a": "d", "d": {"k": "c", "f": f, "a": a}})
+func cmd(f: String, a: Array) -> void: # مكان العصاية يسبق الزرار، علشان الباصة تروح للاتجاه الصح
+	stick(true)
+	up({"k": "c", "f": f, "a": a}, true)
+func up(d: Dictionary, safe: bool) -> void:
+	if direct():
+		var c = cr if safe else cu
+		c.write_mode = 0
+		c.put_packet(JSON.stringify(d).to_utf8_buffer())
+	else: tell(ws, {"a": "d", "d": d})
+func stick(safe: bool) -> void:
+	var i: Dictionary = M.G.m.inp
+	var k := str([snappedf(i.x, .02), snappedf(i.z, .02), i.run, i.jock])
+	if not safe and k == li and now - lu < .1: return
+	li = k
+	lu = now
+	sn += 1
+	sent[sn] = now
+	sent.erase(sn - 90)
+	up({"k": "i", "x": snappedf(-i.x, .02), "z": snappedf(-i.z, .02), "r": i.run, "j": i.jock, "s": sn, "g": ping}, safe)
+
+# ---------- الاتصال المباشر ----------
+func direct() -> bool: return rtc != null and cu != null and cu.get_ready_state() == 1 and cr.get_ready_state() == 1
+func p2p() -> void:
+	p2p_off()
+	if rank or not OS.has_feature("web") or not ClassDB.can_instantiate("WebRTCPeerConnection"): return
+	var c = ClassDB.instantiate("WebRTCPeerConnection")
+	if c.initialize({"iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}]}) != OK: return
+	rtc = c
+	cu = c.create_data_channel("u", {"negotiated": true, "id": 1, "ordered": false, "maxRetransmits": 0})
+	cr = c.create_data_channel("r", {"negotiated": true, "id": 2, "ordered": true})
+	if not cu or not cr: return p2p_off()
+	c.session_description_created.connect(func(t_: String, d_: String):
+		if rtc != c: return
+		c.set_local_description(t_, d_)
+		tell(ws, {"a": "d", "d": {"k": "sdp", "t": t_, "s": d_}}))
+	c.ice_candidate_created.connect(func(m_: String, i_: int, n_: String):
+		if rtc == c: tell(ws, {"a": "d", "d": {"k": "ice", "m": m_, "i": i_, "n": n_}}))
+func p2p_off() -> void:
+	if rtc: rtc.close()
+	rtc = null
+	cu = null
+	cr = null
+	pin = 0.0
+func p2p_poll(dt: float) -> void:
+	if not rtc: return
+	rtc.poll()
+	var was := direct()
+	for c in [cr, cu]:
+		while c and c.get_available_packet_count():
+			var p: PackedByteArray = c.get_packet()
+			pin = 0.0
+			if c.was_string_packet(): data(JSON.parse_string(p.get_string_from_utf8()))
+			else: snap_in(p)
+			if not rtc: return
+	if was:
+		pin += dt
+		if pin > 1.2 and not hold and rdy[1] and M.G and M.G.mode == "play": # سكت: نرجع للسيرفر
+			tell(ws, {"a": "d", "d": {"k": "srv"}})
+			p2p_off()
 
 func _process(dt: float) -> void:
+	now += dt
+	p2p_poll(dt)
 	if room.size() and not on: wt += dt
 	if ws2: renew(dt)
 	elif room.size() and not on and ok and not room.get("over", false) and req.size(): # نتلم على نفس نسخة السيرفر
@@ -210,6 +295,7 @@ func got(d) -> void:
 			M.eco.net_team(d.sc)
 			bye()
 func bye() -> void:
+	p2p_off()
 	on = false
 	get_tree().create_timer(.4).timeout.connect(func(): if not on and room.get("over", false): stop())
 	room.over = true
@@ -238,7 +324,10 @@ func begin(d: Dictionary) -> void:
 	n = 0
 	pt = 0.0
 	it = 0.0
+	gs = 0; sn = 0; sent = {}; base = INF; jit = .03; dly = .1; lag = .2; ping = -1; hs = []; pc = null; pw = 0.0; bw = 0.0
+	p2p()
 	M.eco.net_start(d)
+	if rtc and not guest: rtc.create_offer()
 func ready_() -> void: # خلصت الدخلة عندي
 	rdy[0] = true
 	tell(ws, {"a": "d", "d": {"k": "rdy"}})
@@ -249,8 +338,15 @@ func data(d) -> void:
 		"rdy":
 			rdy[1] = true
 			if M.G and not hold: M.tip("", 0)
+		"sdp":
+			if rtc: rtc.set_remote_description(str(d.t), str(d.s))
+		"ice":
+			if rtc: rtc.add_ice_candidate(str(d.m), int(d.i), str(d.n))
+		"srv": p2p_off()
 		"i":
-			if guest or not M.G or M.G.kind != "net": return
+			if guest or not M.G or M.G.kind != "net" or int(d.get("s", gs + 1)) <= gs: return
+			gs = int(d.get("s", 0))
+			ping = int(d.get("g", -1))
 			var m = M.G.m
 			m.cx(1)
 			m.inp.x = clampf(float(d.x), -1, 1)
@@ -290,16 +386,34 @@ func stepped(m) -> void: # بعد كل خطوة عند صاحب الأوضة
 	st_ += 1.0 / 60
 	n += 1
 	if m.ev.size(): push_ev(m.ev)
-	if n % 3 == 0 or m.ev.any(func(e): return e.k in ["half", "full"]): send()
+	if n % 2 == 0 or m.ev.any(func(e): return e.k in ["half", "full"]): send()
 func stopped() -> bool: return hold or not ws or not rdy[1]
 
 # ---------- صاحب الأوضة بيبعت
 func ix(p) -> int: return M.G.m.P.find(p) if p else -1
-func pack(v):
-	if v is Object: return ["P", ix(v)]
+func pack(v, lv := 0):
+	if v is Object: return ["P", ix(v)] if v in M.G.m.P else null
+	if v is Callable or v is Signal or lv > 3: return null
 	if v is Dictionary:
 		for i in M.G.m.P.size(): if is_same(M.G.m.P[i].p, v): return ["D", i]
-		return null
+		if lv == 0 and not v.has("id"): return null
+		var d := {}
+		for k in v: if not k is Object: d[k] = pack(v[k], lv + 1)
+		return d
+	if v is Array: return v.map(func(x): return pack(x, lv + 1))
+	return v
+func unpack(v):
+	var P: Array = M.G.m.P
+	if v is Array:
+		if v.size() == 2 and v[0] is String and v[0] in ["P", "D"]:
+			if int(v[1]) < 0: return null
+			var p = P[fl(int(v[1]))]
+			return p if v[0] == "P" else p.p
+		return v.map(func(x): return unpack(x))
+	if v is Dictionary:
+		var d := {}
+		for k in v: d[k] = unpack(v[k])
+		return d
 	return v
 func push_ev(L: Array) -> void:
 	for e in L:
@@ -323,8 +437,14 @@ func send() -> void:
 	var s := [st_, m.clock, m.half, m.phase, m.T[0].score, m.T[1].score, ix(m.owner), ix(m.recv), ix(c2), m.gTeam, m.gT, ix(m.gBy), m.exc, c2.stam if c2 else 1.0, 0, M.G.mode == "half"]
 	if m.rs: s[14] = [m.rs.type, m.rs.team, ix(m.rs.tk), m.rs.t, m.rs.tk != null and m.rs.tk.w != null]
 	s.append(evs)
+	s.append(gs)
+	var safe := evs.size() > 0
 	evs = []
-	if ws and ws.get_ready_state() == WebSocketPeer.STATE_OPEN and (ws.get_current_outbound_buffered_amount() < 60000 or s[-1].size()): ws.send(b + var_to_bytes(s))
+	if direct():
+		var c = cr if safe else cu
+		c.write_mode = 1
+		c.put_packet(b + var_to_bytes(s))
+	elif ws and ws.get_ready_state() == WebSocketPeer.STATE_OPEN and (ws.get_current_outbound_buffered_amount() < 20000 or safe): ws.send(b + var_to_bytes(s))
 
 # ---------- الضيف بيستلم ويعرض، والملعب عنده ملفوف 180 درجة علشان يبقى فريقه هو الأول
 static func fl(i: int) -> int: return i if i < 0 else (i + 11) % 22
@@ -342,8 +462,25 @@ func snap_in(p: PackedByteArray) -> void:
 		f[j] = x if x > 900 else -x
 		f[j + 1] = -p.decode_half(o + 2); f[j + 2] = wrapf(p.decode_half(o + 4) + PI, -PI, PI); f[j + 3] = p[o + 6]
 		f[j + 4] = p.decode_half(o + 7); f[j + 5] = p.decode_half(o + 9); f[j + 6] = p.decode_half(o + 11); f[j + 7] = p.decode_half(o + 13)
-	q.append([float(s[0]), f, s])
-	if q.size() > 60: q.pop_front()
+	var off := now - float(s[0]) # التأخير المتغيّر في وصول اللقطات
+	base = minf(base + .0005, off)
+	jit = maxf(off - base, jit - .0015)
+	dly = clampf(.04 + jit * 1.1, .05, .3)
+	var x_ := [float(s[0]), f, s]
+	var k_ := q.size()
+	while k_ > 0 and q[k_ - 1][0] >= x_[0]: k_ -= 1
+	if k_ < q.size() and (k_ == 0 or q[k_].size() > 3): # وصلت متأخرة: الأحداث بس هي المهمة
+		if s[16].size():
+			if q[-1].size() > 3:
+				x_[1] = q[-1][1]
+				var s2: Array = q[-1][2].duplicate()
+				s2[16] = s[16]
+				x_[2] = s2
+				take(x_)
+			else: q[-1][2][16] = s[16] + q[-1][2][16]
+		return
+	q.insert(k_, x_)
+	if q.size() > 90: q.pop_front()
 	rdy[1] = true
 func play(dt: float) -> void:
 	it += dt
@@ -354,17 +491,13 @@ func play(dt: float) -> void:
 		return
 	if M.G.mode != "play" and M.G.mode != "half": return
 	if not guest: return
-	if it > .05: # مكان العصاية
+	if it > .03:
 		it = 0.0
-		var i: Dictionary = M.G.m.inp
-		var d := {"a": "d", "d": {"k": "i", "x": snappedf(-i.x, .02), "z": snappedf(-i.z, .02), "r": i.run, "j": i.jock}}
-		var k := str(d)
-		if k != li or randf() < .1: tell(ws, d)
-		li = k
+		stick(false)
 	if q.is_empty(): return
 	var last: float = q[-1][0]
-	if pt == 0.0 or last - pt > 1.2: pt = last - DLY
-	pt = minf(last, pt + dt * clampf(1.0 + (last - DLY - pt) * 2.5, 0.0, 2.0))
+	if pt == 0.0 or last - pt > 1.2: pt = last - dly
+	pt = minf(last, pt + dt * clampf(1.0 + (last - dly - pt) * 2.5, 0.0, 2.0))
 	while q.size() > 1 and q[1][0] <= pt:
 		q.pop_front()
 		take(q[0])
@@ -387,6 +520,10 @@ func take(x: Array) -> void:
 	var s: Array = x[2]
 	var P: Array = m.P
 	var at := func(i): return P[fl(int(i))] if int(i) >= 0 else null
+	if s.size() > 17 and sent.has(int(s[17])):
+		lag = lerpf(lag, clampf(now - sent[int(s[17])], .03, .6), .12)
+		ping = roundi(lag * 1000)
+		sent.erase(int(s[17]))
 	m.clock = s[1]; m.half = s[2]; m.phase = s[3]; m.T[0].score = s[5]; m.T[1].score = s[4]
 	m.owner = at.call(s[6]); m.recv = at.call(s[7]); m.ctrl = at.call(s[8])
 	if s[9] != null: m.gTeam = 1 - int(s[9])
@@ -408,12 +545,58 @@ func take(x: Array) -> void:
 		var o := {}
 		for k in e:
 			var v = e[k]
-			if v is Array and v.size() == 2 and v[0] is String and v[0] in ["P", "D"]: o[k] = null if int(v[1]) < 0 else (P[fl(int(v[1]))] if v[0] == "P" else P[fl(int(v[1]))].p)
-			elif k == "team" or (k == "t" and e.k == "goal"): o[k] = 1 - int(v) if v != null else v
+			if k == "team" or (k == "t" and e.k == "goal"): o[k] = 1 - int(v) if v != null else v
 			elif k == "_st":
 				m.T[0].st = v[1]
 				m.T[1].st = v[0]
-			else: o[k] = v
+			else: o[k] = unpack(v)
 		if o.k == "goal": m.goals.append(o)
 		m.ev.append(o)
 	if m.ev.size(): M.events()
+
+# ---------- لاعبك عند الضيف بيتحرك مع إيدك على طول، من غير ما يستنى الرد ----------
+func predict(v: PackedFloat32Array, dt: float) -> void:
+	var m = M.G.m
+	var c = m.ctrl
+	var i: Dictionary = m.inp
+	var d := Vector2(i.x, i.z)
+	var l := d.length()
+	var j: int = 3 + m.P.find(c) * 8 if c else -1
+	var ok_: bool = c != null and not c.out and m.phase == "play" and M.G.mode == "play" and int(v[j + 3]) in [0, 12, 14]
+	if c != pc: # اللاعب اتبدّل: نبدأ من مكانه الحقيقي
+		pc = c
+		pw = 0.0
+		if c: pa = v[j + 2]
+	if c and c.role == "GK": ok_ = false
+	var vs := Vector2(sin(v[j + 2]), cos(v[j + 2])) * v[j + 6] if c else Vector2.ZERO
+	var want := vs
+	var auto: bool = l <= .12 and (i.run or m.recv == c)
+	if ok_ and not auto:
+		want = Vector2.ZERO
+		if l > .12:
+			var J: float = m.vmax(c, false)
+			var k := clampf((l - .12) / .74, 0, 1)
+			want = d / l * ((J * .55 + (m.vmax(c, true) - J * .55) * k) if i.run and c.stam > .05 else (.9 + (J - .9) * pow(k, 1.35))) * (.95 if m.owner == c else 1.02)
+			if m.recv == c and not m.owner: want = want.lerp(vs, .6)
+	if not ok_: want = vs
+	pv = pv.move_toward(want, 15.0 * dt * (1.3 if want.length() < pv.length() else 1.0))
+	hs.append([now, pv * dt])
+	while hs.size() and now - hs[0][0] > lag: hs.pop_front()
+	po = Vector2.ZERO
+	for h in hs: po += h[1]
+	po = po.limit_length(3.2)
+	pw = move_toward(pw, 1.0 if ok_ else 0.0, dt * 5.0)
+	if not c: return
+	var e := po * pw
+	v[j] = clampf(v[j] + e.x, -M.Sim.PL - 3, M.Sim.PL + 3)
+	v[j + 1] = clampf(v[j + 1] + e.y, -M.Sim.PW - 3, M.Sim.PW + 3)
+	if pv.length() > .4 and ok_ and not auto: pa = lerp_angle(pa, atan2(pv.x, pv.y), 1.0 - exp(-dt * 13.0))
+	else: pa = lerp_angle(pa, v[j + 2], 1.0 - exp(-dt * 8.0))
+	dp = Vector2(v[j], v[j + 1])
+	v[j + 2] = lerp_angle(v[j + 2], pa, pw)
+	v[j + 6] = lerpf(v[j + 6], pv.length(), pw)
+	var mine: bool = m.owner == c
+	bw = move_toward(bw, 1.0 if mine else 0.0, dt * 6.0)
+	if mine: bo = e
+	v[0] += bo.x * bw
+	v[2] += bo.y * bw

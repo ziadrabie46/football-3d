@@ -1069,6 +1069,7 @@ func make_hud() -> void:
 	cell.call("n2", 24, DARK, Color.WHITE)
 	strip.call("c2")
 	cell.call("clk", 24, YEL, DARK)
+	cell.call("png", 20, DARK, Color.WHITE)
 	lab.tip = text("", 28, DARK, true)
 	var ts := StyleBoxFlat.new()
 	ts.bg_color = Color("#f4f7ee")
@@ -1904,12 +1905,17 @@ func _process(dt: float) -> void:
 		var s := [m.T[0], m.T[1]]
 		lab.sc.text = "%d - %d" % [s[0].score, s[1].score]
 		var e: int = [0, 45, 90, 105, 120][m.half]
+		lab.png.visible = G.kind == "net" and net.ping >= 0
+		if lab.png.visible and G.k % 30 == 0:
+			lab.png.text = "%d ms" % net.ping
+			lab.png.add_theme_color_override("font_color", Color("#8fe07a") if net.ping < 180 else (YEL if net.ping < 320 else Color("#ff8a70")))
 		lab.clk.text = "ترجيح" if m.pk else ("%d+%d" % [e, ceili(m.clock - e)] if m.clock > e else "%d:%02d" % [int(m.clock), int(fmod(m.clock, 1.0) * 60)])
 	var v := blend(G.fa, G.fb, clampf(G.acc * 60, 0, 1))
 	if G.cut:
 		G.cut = false
 		ce = Vector3.INF
 		foc = {}
+	if G.kind == "net" and net.guest: net.predict(v, dt)
 	camera(v, dt)
 	draw_frame(v, dt)
 	if G.cutaway:
