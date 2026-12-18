@@ -1,0 +1,11 @@
+name: Live server check
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --omit=dev --no-audit --no-fund
+      - run: node tools/live.mjs
