@@ -67,6 +67,8 @@ func _ready() -> void:
 		c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.layout_direction = Control.LAYOUT_DIRECTION_RTL
+	hud.layout_direction = Control.LAYOUT_DIRECTION_LTR # علشان لغة الموبايل ما تقلبش أماكن اللعب
+	show.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	root.theme = make_theme()
 	hud.theme = root.theme
 	pad = Pad.new()
