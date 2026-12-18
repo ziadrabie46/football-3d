@@ -3,7 +3,7 @@ extends RefCounted
 const D = preload("res://scripts/data.gd")
 var PATH := "user://save.json"
 const RN := ["ربع النهائي", "نصف النهائي", "النهائي"]
-var S := {"me": 0, "op": 3, "k1": "h", "k2": "h", "form": "4-3-3", "lg": null, "cup": null, "hon": [], "set": {"minute": 3, "spd": 1, "diff": 0, "time": 2, "cam": 1, "zoom": 1, "snd": 1, "rep": 1, "low": 0, "aP": 2, "lefty": 0, "pad": 1, "talk": 1, "rain": 2, "place": 0, "ball": 0, "sw": 1, "tut": 0, "q": 1}, "v": 2, "ed": {}, "lu": {}, "car": null, "star": null, "pad": {}, "ch": {"stars": 0, "done": {}}}
+var S := {"me": 0, "op": 3, "k1": "h", "k2": "h", "form": "4-3-3", "lg": null, "cup": null, "hon": [], "set": {"minute": 3, "spd": 1, "diff": 0, "time": 2, "cam": 1, "zoom": 1, "snd": 1, "rep": 1, "low": 0, "aP": 2, "lefty": 0, "pad": 1, "talk": 1, "rain": 2, "place": 0, "ball": 0, "sw": 1, "tut": 0, "q": 1}, "v": 2, "ed": {}, "lu": {}, "car": null, "star": null, "pad": {}, "ch": {"stars": 0, "done": {}}, "acc": null, "eco": {}, "loc": {}}
 static func whole(x): # أرقام الجيسون بترجع كسور
 	if x is float and x == floorf(x): return int(x)
 	if x is Array: return x.map(func(i): return whole(i))
@@ -37,6 +37,7 @@ func load_all() -> void:
 	if not S.ed is Dictionary: S.ed = {}
 	S.car = whole(S.car)
 	S.ch = whole(S.ch)
+	S.eco = whole(S.eco)
 	if not S.ch is Dictionary or not S.ch.has("done"): S.ch = {"stars": 0, "done": {}}
 	S.star = whole(S.star)
 	if S.star is Dictionary and (not S.star.has("fx") or int(S.star.c) >= D.CLUBS.size()): S.star = null

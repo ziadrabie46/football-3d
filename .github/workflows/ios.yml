@@ -2,7 +2,7 @@ name: iOS IPA
 on:
   push:
     branches: [main]
-    paths-ignore: ['site/**', 'vercel.json', '.vercelignore', 'README.md']
+    paths-ignore: ['site/**', 'api/**', 'package.json', 'vercel.json', '.vercelignore', '.gitignore', 'README.md']
   workflow_dispatch:
     inputs:
       attempt:

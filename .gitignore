@@ -3,3 +3,4 @@ build/
 Payload/
 *.ipa
 run.log
+node_modules
