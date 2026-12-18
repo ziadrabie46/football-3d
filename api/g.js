@@ -192,10 +192,17 @@ const rooms = new Map(); let wait = null;
 const tx = (w, o) => { if (w && w.readyState === 1) w.send(JSON.stringify(o)); };
 const mate = (R, i) => R.s[R.type === 2 ? (i + 2) % 4 : 1 - i]; // الأماكن: 0 و1 فريق، 2 و3 فريق
 function lobby(R) { R.s.forEach((p, i) => tx(p.w, { a: 'room', code: R.code, type: R.type, i, l: R.s.map(x => x.n) })); }
+function ticket(R) { const d = Buffer.from(JSON.stringify({ c: R.code, t: R.type, r: !!R.rank, s: R.s.map(p => [p.k, p.n]), x: now() + 72e5 })).toString('base64url'); return d + '.' + sign(d, db.sec); }
+function revive(t) { // نفس الماتش على نسخة تانية من السيرفر، بتذكرة ممضية
+  const [d, g] = String(t || '').split('.'); if (!d || !g || !same(sign(d, db.sec), g)) return null;
+  const o = JSON.parse(Buffer.from(d, 'base64url')); if (o.x < now()) return null;
+  const R = { code: o.c, type: o.t, rank: o.r, s: o.s.map(([k, n]) => ({ k, n, w: null, gone: now() })), on: now(), ct: now(), res: {} };
+  rooms.set(R.code, R); return R;
+}
 function kick(R) {
-  R.on = now(); R.res = {};
+  R.on = now(); R.res = {}; const tic = ticket(R);
   const seed = randomInt(1e6);
-  R.s.forEach((p, i) => { const o = mate(R, i); tx(p.w, { a: 'go', code: R.code, i, side: i < R.s.length / 2 ? 0 : 1, rank: !!R.rank, type: R.type, seed, op: { n: o.n, rp: o.rp, sq: o.sq } }); });
+  R.s.forEach((p, i) => { const o = mate(R, i); tx(p.w, { a: 'go', code: R.code, i, side: i < R.s.length / 2 ? 0 : 1, rank: !!R.rank, type: R.type, seed, tic, op: { n: o.n, rp: o.rp, sq: o.sq } }); });
 }
 function enter(R, w) {
   const i = R.s.length; R.s.push({ k: w.k, n: w.n, rp: w.rp, sq: w.sq, w }); w.R = R; w.i = i;
@@ -211,7 +218,7 @@ async function done(R, i, sc, why) { // نتيجة ماتش واحد من وجه
   if (R.res[g]) return; R.res[g] = v;
   const idx = R.type === 2 ? [g, g + 2] : [0, 1];
   let pts = [0, 0];
-  if (R.rank) try { pts = await mut(D => idx.map((j, s) => score(D.users[R.s[j].k], Math.sign(v[s] - v[1 - s]), true))); } catch {}
+  if (R.rank) try { pts = await mut(D => { const l = (D.dn ||= []); if (l.includes(R.code)) return [0, 0]; l.push(R.code); if (l.length > 200) l.shift(); return idx.map((j, s) => D.users[R.s[j].k] ? score(D.users[R.s[j].k], Math.sign(v[s] - v[1 - s]), true) : 0); }); } catch {}
   idx.forEach((j, s) => tx(R.s[j].w, { a: 'res', sc: [v[s], v[1 - s]], g: pts[s], why: why || '' }));
   if (R.type === 2 && R.res[0] && R.res[1]) { const t = [R.res[0][0] + R.res[1][0], R.res[0][1] + R.res[1][1]]; R.s.forEach((p, j) => tx(p.w, { a: 'team', sc: j < 2 ? t : [t[1], t[0]] })); }
   if (R.type !== 2 || (R.res[0] && R.res[1])) setTimeout(() => rooms.delete(R.code), 6e4);
@@ -231,8 +238,13 @@ wss.on('connection', w => {
       }
       if (!w.n) return tx(w, { a: 'e', e: 'auth' });
       const R = w.R;
-      if (b.a === 'mk') { quit(w); const r = { code: code(), type: b.type === 2 ? 2 : 1, s: [], ct: now() }; rooms.set(r.code, r); enter(r, w); }
-      else if (b.a === 'jn') { const r = rooms.get(String(b.code || '').toUpperCase()); if (!r || r.on) return tx(w, { a: 'e', e: 'code' }); if (r.s.some(p => p.k === w.k)) return tx(w, { a: 'e', e: 'self' }); quit(w); enter(r, w); }
+      const seatIn = r => { const i = r.s.findIndex(p => p.k === w.k); if (i < 0) return false; const o = r.s[i].w; r.s[i].w = w; r.s[i].sq = w.sq; w.R = r; w.i = i; if (o && o !== w) { o.R = null; o.close(); } lobby(r); return true; };
+      if (b.a === 'mk') {
+        const c = /^[A-Z2-9]{5}$/.test(b.code || '') ? b.code : code(), ex = rooms.get(c);
+        if (ex && !ex.on && seatIn(ex)) return; if (ex) return tx(w, { a: 'e', e: 'code' });
+        quit(w); const r = { code: c, type: b.type === 2 ? 2 : 1, s: [], ct: now() }; rooms.set(c, r); enter(r, w);
+      }
+      else if (b.a === 'jn') { const r = rooms.get(String(b.code || '').toUpperCase()); if (!r || r.on) return tx(w, { a: 'e', e: 'code' }); if (w.R === r || seatIn(r)) return; quit(w); enter(r, w); }
       else if (b.a === 'q') {
         quit(w);
         if (wait && wait.readyState === 1 && wait.k !== w.k) { const o = wait; wait = null; const r = { code: code(), type: 1, rank: true, s: [], ct: now() }; rooms.set(r.code, r); enter(r, o); enter(r, w); }
@@ -240,7 +252,7 @@ wss.on('connection', w => {
       }
       else if (b.a === 'cx') { quit(w); tx(w, { a: 'cx' }); }
       else if (b.a === 're') { // رجوع بعد قطع أو تجديد الاتصال
-        const r = rooms.get(b.code), i = r ? r.s.findIndex(p => p.k === w.k) : -1;
+        const r = rooms.get(b.code) || (b.soft ? null : revive(b.tic)), i = r ? r.s.findIndex(p => p.k === w.k) : -1;
         if (i < 0) return tx(w, { a: 'lost' });
         const old = r.s[i].w; r.s[i].w = w; w.R = r; w.i = i; r.s[i].gone = 0;
         if (old && old !== w) { old.R = null; old.close(); }
@@ -262,7 +274,7 @@ wss.on('connection', w => {
     if (!R.on) return quit(w);
     const i = w.i, p = R.s[i]; if (p.w !== w) return;
     p.gone = now(); tx(mate(R, i).w, { a: 'peer', on: 0 });
-    setTimeout(() => { if (p.gone && now() - p.gone >= 39e3) done(R, i, [0, 3], 'gone'); }, 4e4);
+    setTimeout(() => { if (p.gone && now() - p.gone >= 39e3 && mate(R, i).w?.readyState === 1) done(R, i, [0, 3], 'gone'); }, 4e4);
   });
 });
 setInterval(() => { for (const [k, r] of rooms) if (now() - r.ct > 36e5) rooms.delete(k); }, 6e5).unref?.();

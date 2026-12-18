@@ -30,6 +30,12 @@ var res = null
 var rank := false
 var team = null
 var type := 1
+var tic := ""
+var req := {} # طلب الأوضة، بنعيده على اتصال جديد لحد ما نتجمع
+var rh := 0.0
+var tr := 0
+var nx := 0.0 # ميعاد محاولة التجديد الجاية
+var off_ := 0.0
 func url() -> String: return str(M.eco.srv).replace("http", "ws") + "/api/g"
 func mk() -> WebSocketPeer:
 	var w := WebSocketPeer.new()
@@ -42,6 +48,9 @@ func tell(w: WebSocketPeer, d: Dictionary) -> void:
 func hello(w: WebSocketPeer) -> void: tell(w, {"a": "auth", "tk": M.eco.S.acc.tk, "ds": M.eco.ds, "sq": M.eco.snap()})
 func ask(d: Dictionary) -> void: # ابعت طلب، ولو مفيش اتصال افتحه الأول
 	info = ""
+	req = d
+	tr = 0
+	rh = randf_range(8, 13)
 	if ws and ok:
 		tell(ws, d)
 		return
@@ -54,6 +63,7 @@ func ask(d: Dictionary) -> void: # ابعت طلب، ولو مفيش اتصال 
 func stop() -> void:
 	if ws: ws.close()
 	if ws2: ws2.close()
+	remove_meta("hi"); remove_meta("h2"); req = {}
 	ws = null; ws2 = null; ok = false; on = false; todo = null; room = {}; hold = false; wt = 0.0
 func fail(s: String) -> void:
 	info = s
@@ -65,6 +75,12 @@ func cmd(f: String, a: Array) -> void: tell(ws, {"a": "d", "d": {"k": "c", "f": 
 func _process(dt: float) -> void:
 	if room.size() and not on: wt += dt
 	if ws2: renew(dt)
+	elif room.size() and not on and ok and not room.get("over", false) and req.size(): # نتلم على نفس نسخة السيرفر
+		rh -= dt
+		if rh < 0:
+			rh = randf_range(8, 13)
+			ws2 = mk()
+			age2 = 0.0
 	if ws:
 		ws.poll()
 		age += dt
@@ -81,14 +97,23 @@ func _process(dt: float) -> void:
 			ws = null
 			ok = false
 			remove_meta("hi")
+			if not on and tr > 0 and req.size(): # الأوضة على نسخة تانية: ندخل من جديد
+				todo = req
+				ws = mk()
+				age = 0.0
+				return
 			if not on:
 				fail("الاتصال وقع. جرّب تاني.")
 				return
 			lost = 0.0
 			rt = 0.0
-		elif on and age > RE and not ws2:
-			ws2 = mk()
-			age2 = 0.0
+		elif on and not ws2:
+			off_ = off_ + dt if hold else 0.0
+			nx -= dt
+			if (age > RE or off_ > 2.5) and nx < 0:
+				nx = 3.0
+				ws2 = mk()
+				age2 = 0.0
 	elif on: # رجوع بعد قطع
 		lost += dt
 		rt -= dt
@@ -99,7 +124,7 @@ func _process(dt: float) -> void:
 			rt = 2.5
 			ws = mk()
 			age = 0.0
-			todo = {"a": "re", "code": room.code}
+			todo = {"a": "re", "code": room.code, "tic": tic}
 	if on and M.G and M.G.kind == "net": play(dt)
 func renew(dt: float) -> void: # اتصال جديد جنب القديم، ولما يثبت نبدّل
 	age2 += dt
@@ -112,16 +137,33 @@ func renew(dt: float) -> void: # اتصال جديد جنب القديم، ول�
 		var p := ws2.get_packet()
 		if not ws2.was_string_packet(): continue
 		var d = JSON.parse_string(p.get_string_from_utf8())
-		if d.a == "in": tell(ws2, {"a": "re", "code": room.code})
+		if not on: # لسه في الأوضة: نفس الطلب على الاتصال الجديد
+			if d.a == "in":
+				var d2 := req.duplicate()
+				if d2.a == "mk" and room.has("code"): d2.code = room.code
+				tell(ws2, d2)
+			elif d.a in ["room", "wait", "go"]:
+				if ws: ws.close()
+				ws = ws2
+				ws2 = null
+				ok = true
+				age = 0.0
+				remove_meta("h2")
+				got(d)
+				return
+			elif d.a == "e": ws2.close()
+			continue
+		if d.a == "in": tell(ws2, {"a": "re", "code": room.code, "tic": tic, "soft": age < 280.0 and off_ < 2.5})
 		elif d.a == "back":
 			ws = ws2
 			ws2 = null
 			ok = true
 			age = 0.0
+			hold_(false, "")
+			tell(ws, {"a": "d", "d": {"k": "rdy"}})
 		elif d.a in ["lost", "e"]: ws2.close()
 	if ws2 and (s == WebSocketPeer.STATE_CLOSED or age2 > 12.0):
 		ws2 = null
-		age = RE - 4.0
 	if not ws2: remove_meta("h2")
 func got(d) -> void:
 	if not d is Dictionary: return
@@ -133,14 +175,19 @@ func got(d) -> void:
 				todo = null
 		"e":
 			var T := {"code": "الكود غلط أو الأوضة اتقفلت", "self": "الأوضة دي بتاعتك. ابعت الكود لصاحبك.", "auth": "سجّل دخولك من جديد"}
+			if not on and d.e == "code" and req.get("a", "") == "jn" and tr < 12:
+				tr += 1
+				get_tree().create_timer(1.3).timeout.connect(func(): if ws and not on and tr > 0: ws.close())
+				return
 			if not on: fail(T.get(d.e, "حصلت مشكلة. جرّب تاني."))
 		"wait":
+			if not (M.scr == "room" and room.get("rank")): M.go("room")
 			room = {"rank": true}
-			wt = 0.0
-			M.go("room")
 		"room":
+			var same: bool = M.scr == "room" and str(room.get("l")) == str(d.get("l")) and room.get("code") == d.code
 			room = d
-			M.go("room")
+			tr = 0
+			if not same: M.go("room")
 		"go": begin(d)
 		"d": data(d.d)
 		"peer":
@@ -172,6 +219,12 @@ func hold_(x: bool, s: String) -> void:
 	if M.G: M.tip(s, 60.0 if x else 0.1)
 func begin(d: Dictionary) -> void:
 	room = {"code": d.code}
+	tic = str(d.get("tic", ""))
+	nx = 0.0
+	off_ = 0.0
+	if ws2: ws2.close()
+	ws2 = null
+	remove_meta("h2")
 	guest = int(d.side) == 1
 	rank = d.rank
 	type = int(d.type)

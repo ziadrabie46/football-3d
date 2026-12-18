@@ -1,11 +1,18 @@
 name: Live server check
 on: { workflow_dispatch: { inputs: { t: { default: live } } } }
 permissions: { contents: read }
+env: { GODOT: 4.8-stable, GH_TOKEN: "${{ github.token }}" }
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: npm install --omit=dev --no-audit --no-fund
-      - run: node tools/${{ inputs.t }}.mjs
+      - if: inputs.t != 'bots'
+        run: npm install --omit=dev --no-audit --no-fund && node tools/${{ inputs.t }}.mjs
+      - if: inputs.t == 'bots'
+        run: |
+          gh release download "$GODOT" -R godotengine/godot-builds -p "Godot_v${GODOT}_linux.x86_64.zip" -O g.zip && unzip -q g.zip -d /tmp/g && G=$(ls /tmp/g/Godot*)
+          "$G" --headless --path . --import > /dev/null 2>&1 || true
+          for x in A B; do (WHO=$x XDG_DATA_HOME=/tmp/$x FB_SRV=https://football-3d-xi.vercel.app timeout 700 "$G" --headless --path . res://tools/bot.tscn > /tmp/$x.log 2>&1) & done; wait
+          grep -h "^\[\|SCRIPT ERROR" /tmp/A.log /tmp/B.log
