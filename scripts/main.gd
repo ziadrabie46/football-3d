@@ -617,8 +617,9 @@ func looks() -> void:
 func make_hud() -> void:
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 0)
-	bar.position = Vector2(20, 14)
+	bar.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	hud.add_child(bar)
+	bar.position = Vector2(20, 14)
 	var cell := func(n: String, sz: int, bg: Color, fg: Color) -> Label:
 		var l := text("", sz, fg, true)
 		var sb := StyleBoxFlat.new()
@@ -684,7 +685,7 @@ func make_hud() -> void:
 		for x in ["normal", "hover"]: b.add_theme_stylebox_override(x, sb)
 		corner.add_child(b)
 	lab.train = HBoxContainer.new()
-	lab.train.position = Vector2(20, 14)
+	lab.train.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	for q in [["free", "لعب حر"], ["att", "هاجم وسدّد"], ["turn", "استلم ولف"], ["def", "دافع واقطع"]]:
 		var b := btn(q[1], func():
 			G.m.train(q[0])
@@ -694,6 +695,7 @@ func make_hud() -> void:
 		b.custom_minimum_size = Vector2(150, 56)
 		lab.train.add_child(b)
 	hud.add_child(lab.train)
+	lab.train.position = Vector2(20, 14)
 	lab.radar = Control.new()
 	lab.radar.anchor_left = .43
 	lab.radar.anchor_right = .43
