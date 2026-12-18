@@ -2824,7 +2824,10 @@ func setForm(t_, slots):
 			p.bx = s[1]
 			p.bz = s[2]
 
-func step(dt):
+func step(dt): # المحرك بيلف على الفريقين، ولازم يرجع لصاحب الجهاز بعد كل خطوة
+	step_(dt)
+	cx(0)
+func step_(dt):
 	if lock: ctrl = null if lock.out else lock
 	winds(dt)
 	t += dt
