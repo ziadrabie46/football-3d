@@ -48,6 +48,13 @@ func build() -> void:
 			p.inj = int(C().inj.get(p.key, 0))
 	var xk := []
 	for c in L.size(): xk.append({"xi": L[c].get("xi", []).map(func(i): return L[c].squad[int(i)].key), "be": L[c].get("be", []).map(func(i): return L[c].squad[int(i)].key)})
+	for k in C().get("kids", []): # الناشئين اللي اتصعّدوا
+		if int(k.c) < 0: continue
+		var p: Dictionary = k.p.duplicate(true)
+		var d := int(C().dev.get(k.key, 0))
+		for r in RATS: p[r] = clampi(int(p[r]) + d, 20, 99)
+		p.inj = int(C().inj.get(k.key, 0))
+		L[int(k.c)].squad.append(p)
 	for k in C().mv:
 		var a := key_id(k)
 		var to := int(C().mv[k])
@@ -74,7 +81,7 @@ func build() -> void:
 				if b < 0 or Store.ovr(q.squad[i]) + (30 if q.squad[i].pos == slots[n][0] else 0) > Store.ovr(q.squad[b]) + (30 if q.squad[b].pos == slots[n][0] else 0): b = i
 			xi[n] = b
 		q.xi = xi
-		q.be = range(q.squad.size()).filter(func(i): return not xi.has(i) and (xk[c].be.has(q.squad[i].key) or C().mv.has(q.squad[i].key)))
+		q.be = range(q.squad.size()).filter(func(i): return not xi.has(i) and (xk[c].be.has(q.squad[i].key) or C().mv.has(q.squad[i].key) or str(q.squad[i].key).begins_with("y")))
 	for s in C().lu.keys(): # تشكيلة محفوظة بقت فيها لاعيبة مشيوا
 		var l: Dictionary = C().lu[s]
 		if l.get("n", -1) != L[int(s)].squad.size(): C().lu.erase(s)
@@ -124,25 +131,64 @@ func rank_of(c: int) -> int:
 	return r
 func new_car(c: int) -> void:
 	leave()
-	M.S.car = {"c": c, "s": 1, "r": 0, "fx": robin(D.CLUBS.size(), D.CLUBS.size() < 12), "res": [], "money": snappedf(22.0 + maxf(0, Store.rating(c) - 76) * 3.2, .1), "trust": 60, "mv": {}, "dev": {}, "inj": {}, "lu": {}, "news": ["أهلًا بيك في %s" % D.CLUBS[c].n], "goal": 0, "gl": {}, "hist": [], "tr": "fit"}
+	M.S.car = {"c": c, "s": 1, "r": 0, "fx": robin(D.CLUBS.size(), D.CLUBS.size() < 12), "res": [], "money": snappedf(22.0 + maxf(0, Store.rating(c) - 76) * 3.2, .1), "trust": 60, "mv": {}, "dev": {}, "inj": {}, "lu": {}, "news": ["أهلًا بيك في %s" % D.CLUBS[c].n], "goal": 0, "gl": {}, "hist": [], "tr": "fit", "cup": null, "kids": []}
+	cup_new()
+	academy()
 	C().goal = clampi(rank_of(c) + 1, 1, D.CLUBS.size() - 2)
 	enter()
 	M.st.save()
 func over() -> bool: return int(C().r) >= C().fx.size()
+# الكأس ماشية مع الدوري: كل كام جولة دور
+func sched() -> Array: return [3, 7, 11, 15] if D.CLUBS.size() >= 16 else [3, 7, 11]
+func cup_new() -> void:
+	var a := range(D.CLUBS.size()).filter(func(i): return i != int(C().c))
+	a.shuffle()
+	a = a.slice(0, int(pow(2, sched().size())) - 1)
+	a.append(int(C().c))
+	a.shuffle()
+	C().cup = {"rd": [a], "res": []}
+func cup_due() -> bool:
+	if C().get("cup") == null: cup_new()
+	var n: int = C().cup.rd.size() - 1
+	return C().cup.rd[-1].size() > 1 and n < sched().size() and int(C().r) >= sched()[n]
+func alive() -> bool: return C().cup.rd[-1].any(func(i): return int(i) == int(C().c))
+func is_cup() -> bool: return cup_due() and alive()
+func cup_name() -> String: return {16: "دور الـ16", 8: "ربع النهائي", 4: "نصف النهائي", 2: "النهائي"}.get(C().cup.rd[-1].size(), "الكأس")
+func cup_play(sc = null, w := -1) -> void: # نتيجة ماتشي، والباقي محاكاة
+	var R: Array = C().cup.rd[-1]
+	var nx := []
+	var rs := []
+	for k in R.size() / 2:
+		var x := int(R[k * 2])
+		var y := int(R[k * 2 + 1])
+		var mine: bool = sc != null and (x == int(C().c) or y == int(C().c))
+		var g: Array = sc if mine else sim(x, y)
+		var q: int = w if mine and w >= 0 else (x if g[0] > g[1] else (y if g[0] < g[1] else (x if randf() < .5 else y)))
+		nx.append(q)
+		rs.append([int(g[0]), int(g[1])] + (["ترجيح"] if g[0] == g[1] else []))
+	C().cup.res.append(rs)
+	C().cup.rd.append(nx)
+	if nx.size() == 1:
+		news("بطل الكأس: %s" % D.CLUBS[nx[0]].n)
+		if nx[0] == int(C().c): C().hist.push_front("موسم %d: بطل الكأس" % int(C().s))
 func tie() -> Variant:
 	if over(): return null
+	if is_cup():
+		var R: Array = C().cup.rd[-1]
+		for k in R.size() / 2: if int(R[k * 2]) == int(C().c) or int(R[k * 2 + 1]) == int(C().c): return [int(R[k * 2]), int(R[k * 2 + 1])]
 	for f in C().fx[int(C().r)]:
 		if int(f[0]) == int(C().c) or int(f[1]) == int(C().c): return [int(f[0]), int(f[1])]
 	return null
-func table() -> Array:
+func table() -> Array: return tbl(C())
+static func tbl(X: Dictionary) -> Array:
 	var T := []
 	for i in D.CLUBS.size(): T.append({"i": i, "p": 0, "w": 0, "d": 0, "l": 0, "f": 0, "a": 0, "t": 0})
-	for r in C().res.size():
-		for k in C().res[r].size():
-			var x: Dictionary = T[int(C().fx[r][k][0])]
-			var y: Dictionary = T[int(C().fx[r][k][1])]
-			var g := int(C().res[r][k][0])
-			var h := int(C().res[r][k][1])
+	for r in X.res.size():
+		for k in X.res[r].size():
+			var x: Dictionary = T[int(X.fx[r][k][0])]
+			var y: Dictionary = T[int(X.fx[r][k][1])]
+			var g := int(X.res[r][k][0])
+			var h := int(X.res[r][k][1])
 			x.p += 1; y.p += 1; x.f += g; x.a += h; y.f += h; y.a += g
 			if g > h: x.w += 1; x.t += 3; y.l += 1
 			elif g < h: y.w += 1; y.t += 3; x.l += 1
@@ -169,8 +215,22 @@ static func sim(a: int, b: int) -> Array: # النتيجة من قوة التش�
 		return k
 	var d := Store.rating(a) - Store.rating(b)
 	return [po.call(clampf(1.45 + d * .11, .25, 4)), po.call(clampf(1.15 - d * .11, .2, 4))]
-func played(sc: Array, who: Array, goals: Array) -> String: # sc بترتيب صاحب الأرض، who مفاتيح اللي لعبوا
+func played(sc: Array, who: Array, goals: Array, w := -1, hk := []) -> String: # sc بترتيب صاحب الأرض، who مفاتيح اللي لعبوا
 	var t: Array = tie()
+	for k in hk:
+		C().inj[k] = randi_range(2, 5)
+	if is_cup():
+		var q: int = w if w >= 0 else (t[0] if sc[0] > sc[1] else (t[1] if sc[0] < sc[1] else t[randi() % 2]))
+		var won: bool = q == int(C().c)
+		var last: bool = C().cup.rd[-1].size() == 2
+		cup_play(sc, q)
+		var mon := (16.0 if last else 3.5) if won else 1.0
+		C().money = snappedf(float(C().money) + mon, .1)
+		C().trust = clampi(int(C().trust) + ((15 if last else 4) if won else -3), 0, 100)
+		news("الكأس: %s %d - %d %s" % [D.CLUBS[t[0]].n, sc[0], sc[1], D.CLUBS[t[1]].n])
+		build()
+		M.st.save()
+		return ("إنت بطل الكأس! " if last and won else ("اتأهلت للدور اللي بعده. " if won else "خرجت من الكأس. ")) + "دخل النادي %.1f مليون" % mon
 	var home: bool = t[0] == int(C().c)
 	var a: int = sc[0] if home else sc[1]
 	var b: int = sc[1] if home else sc[0]
@@ -200,6 +260,10 @@ func played(sc: Array, who: Array, goals: Array) -> String: # sc بترتيب ص
 		elif not pl and randf() < .012: C().dev[p.key] = d - 1
 	news("%s %d - %d %s" % [me().n, a, b, foe])
 	C().r = int(C().r) + 1
+	while cup_due() and not alive(): cup_play()
+	for k in C().get("kids", []):
+		if int(k.c) < 0 and randf() < .16:
+			for q in RATS: k.p[q] = clampi(int(k.p[q]) + 1, 20, int(k.pot))
 	if int(C().r) % 3 == 0: deal()
 	build()
 	M.st.save()
@@ -210,7 +274,7 @@ func deal() -> void: # صفقة بين ناديين تانيين
 	if a == b or a == int(C().c) or b == int(C().c) or D.CLUBS[a].squad.size() < 18: return
 	var p: Dictionary = D.CLUBS[a].squad[randi() % D.CLUBS[a].squad.size()]
 	if p.pos == "GK": return
-	C().mv[p.key] = b
+	move(p, b)
 	news("في اللعبة: %s راح %s" % [p.n, D.CLUBS[b].n])
 func next_season() -> void:
 	var pl := place()
@@ -224,6 +288,8 @@ func next_season() -> void:
 	C().res = []
 	C().gl = {}
 	C().inj = {}
+	cup_new()
+	academy()
 	C().fx = robin(D.CLUBS.size(), D.CLUBS.size() < 12)
 	for i in 5: deal()
 	news("موسم جديد. جايزة الموسم اللي فات %.1f مليون" % prize)
@@ -239,6 +305,39 @@ func ask(p, c: int) -> float: # النجم في ناديه غالي
 	var l := Store.line(c)
 	var star: bool = l.xi.any(func(i): return D.CLUBS[c].squad[i].key == p.key)
 	return snappedf(worth(p) * (1.45 if star else 1.1), .1)
+
+const KF := ["يوسف", "عمر", "آدم", "زياد", "مالك", "حمزة", "سيف", "كريم", "ياسين", "فارس", "تيم", "نوح"]
+const KL := ["الصغير", "النجار", "السباعي", "الجندي", "البنا", "القاضي", "الهلالي", "الصياد", "الشاذلي", "المنسي", "الرفاعي", "العطار"]
+func academy() -> void: # أربع ناشئين كل موسم، أسامي من خيال اللعبة
+	if not C().has("kids"): C().kids = []
+	C().kids = C().kids.filter(func(k): return int(k.c) >= 0)
+	for i in 4:
+		var id := randi() % 1000000
+		var pos: String = ["FW", "MF", "DF", "MF", "FW", "DF", "GK"][randi() % 7]
+		var b := randi_range(56, 66)
+		var p := {"n": "%s %s" % [KF[randi() % KF.size()], KL[randi() % KL.size()]], "num": randi_range(40, 79), "pos": pos, "foot": "L" if randf() < .25 else "R", "look": {"sk": randi() % 5, "hs": randi() % 5, "hc": randi() % 3, "bd": 0, "h": snappedf(randf_range(.95, 1.04), .01)}, "gk": b if pos == "GK" else 20, "id": 5000 + id % 900, "key": "y/%d" % id, "kid": 1}
+		for q in RATS: p[q] = clampi(b + randi_range(-5, 5) + (6 if (q == "sho" and pos == "FW") or (q == "pas" and pos == "MF") or (q == "def" and pos == "DF") else 0) - (14 if q == "def" and pos == "FW" else 0), 30, 80)
+		C().kids.append({"key": p.key, "c": -1, "pot": randi_range(74, 92), "p": p})
+func scr_cara() -> void:
+	enter()
+	var v: VBoxContainer = M.panel(.66, "الأكاديمية")
+	if C().get("kids") == null:
+		academy()
+		M.st.save()
+	v.add_child(M.para("أربع ناشئين كل موسم. بيتحسنوا وهم في الأكاديمية، ولما تصعّد حد بينزل في الدكة. أساميهم من خيال اللعبة.", 21))
+	var l: Array = C().kids.filter(func(k): return int(k.c) < 0)
+	if l.is_empty(): v.add_child(M.para("صعّدتهم كلهم. الدفعة الجديدة أول الموسم الجاي.", 23, YEL))
+	for k in l:
+		var star := "★".repeat(clampi((int(k.pot) - 70) / 5, 1, 4))
+		v.add_child(M.row([M.man(k.p, func(): pass, false, "%s %d   موهبته %s" % [M.role(k.p), Store.ovr(k.p), star]), M.btn("صعّده", func():
+			if me().squad.size() >= 40: return
+			k.c = int(C().c)
+			note = "%s بقى في الفريق الأول." % k.p.n
+			finish_deal()
+			M.go("cara"), true, 22)]))
+		v.get_child(-1).get_child(1).size_flags_horizontal = Control.SIZE_SHRINK_END
+		v.get_child(-1).get_child(1).custom_minimum_size.x = 130
+	v.add_child(M.btn("رجوع", M.go.bind("car"), true))
 
 # ---------- شاشات المدرب
 func scr_car() -> void:
@@ -272,7 +371,7 @@ func scr_car() -> void:
 			M.go("car"), true, 32))
 	else:
 		var f: Array = tie()
-		v.add_child(M.text("الجولة %d من %d: %s ضد %s" % [int(C().r) + 1, C().fx.size(), D.CLUBS[f[0]].n, D.CLUBS[f[1]].n], 24, Color.WHITE, true))
+		v.add_child(M.text(("الكأس، %s: %s ضد %s" % [cup_name(), D.CLUBS[f[0]].n, D.CLUBS[f[1]].n]) if is_cup() else "الجولة %d من %d: %s ضد %s" % [int(C().r) + 1, C().fx.size(), D.CLUBS[f[0]].n, D.CLUBS[f[1]].n], 24, YEL if is_cup() else Color.WHITE, true))
 		v.add_child(M.row([M.btn("العب الماتش", func():
 			M.kind = "car"
 			M.go("pre"), true, 32), M.btn("حاكي النتيجة", func():
@@ -283,6 +382,7 @@ func scr_car() -> void:
 	if note != "": v.add_child(M.para(note, 20, Color.WHITE))
 	note = ""
 	v.add_child(M.row([M.btn("التشكيلة", func(): M.open_line(int(C().c))), M.btn("السوق" if window() else "السوق (مقفول)", M.go.bind("carm")), M.btn("الترتيب", M.go.bind("cart"))]))
+	v.add_child(M.row([M.btn("الأكاديمية", M.go.bind("cara")), M.btn("الكأس", M.go.bind("carc"))]))
 	v.add_child(M.small("تركيز التدريب"))
 	v.add_child(M.tabs(TRN, C().tr, func(x):
 		C().tr = x
@@ -300,6 +400,22 @@ func scr_car() -> void:
 		M.S.car = null
 		M.st.save()
 		M.go("car"), false, 22), M.btn("رجوع", M.go.bind("home"))]))
+func scr_carc() -> void:
+	enter()
+	var v: VBoxContainer = M.panel(.66, "الكأس")
+	cup_due()
+	var K: Dictionary = C().cup
+	if K.rd[-1].size() == 1: v.add_child(M.text("البطل: %s" % D.CLUBS[int(K.rd[-1][0])].n, 32, YEL, true))
+	elif not alive(): v.add_child(M.text("خرجت من الكأس", 26, YEL, true))
+	else: v.add_child(M.text("%s بعد الجولة %d من الدوري" % [cup_name(), sched()[K.rd.size() - 1]], 24, YEL, true))
+	for i in range(K.rd.size() - 1, -1, -1):
+		var R: Array = K.rd[i]
+		if R.size() < 2: continue
+		v.add_child(M.small({16: "دور الـ16", 8: "ربع النهائي", 4: "نصف النهائي", 2: "النهائي"}[R.size()]))
+		for k in R.size() / 2:
+			var mine: bool = int(R[k * 2]) == int(C().c) or int(R[k * 2 + 1]) == int(C().c)
+			v.add_child(M.text(M.score_txt(int(R[k * 2]), int(R[k * 2 + 1]), K.res[i][k] if i < K.res.size() else null), 21, YEL if mine else Color.WHITE))
+	v.add_child(M.btn("رجوع", M.go.bind("car"), true))
 func scr_cart() -> void:
 	enter()
 	var v: VBoxContainer = M.panel(.76, "الترتيب")
@@ -387,6 +503,9 @@ func scr_carm() -> void:
 				finish_deal(), sure == p.key, "%d  |  %s  |  %s%.1f مليون" % [Store.ovr(p), D.CLUBS[q[1]].n, "متأكد؟ " if sure == p.key else "", q[2]]))
 	v.add_child(M.btn("رجوع", M.go.bind("car"), true))
 func move(p: Dictionary, to: int) -> void:
+	if str(p.key).begins_with("y"):
+		for k in C().kids: if k.key == p.key: k.c = to
+		return
 	if key_id(p.key)[0] == to: C().mv.erase(p.key)
 	else: C().mv[p.key] = to
 func finish_deal() -> void:
@@ -402,7 +521,7 @@ func finish_deal() -> void:
 		for i in me().squad.size(): at[me().squad[i].key] = i
 		if keys.xi.all(func(k): return at.has(k)):
 			var xi: Array = keys.xi.map(func(k): return at[k])
-			C().lu[str(int(C().c))] = {"f": keys.f, "xi": xi, "be": range(me().squad.size()).filter(func(i): return not xi.has(i) and (keys.be.has(me().squad[i].key) or C().mv.has(me().squad[i].key))), "n": me().squad.size()}
+			C().lu[str(int(C().c))] = {"f": keys.f, "xi": xi, "be": range(me().squad.size()).filter(func(i): return not xi.has(i) and (keys.be.has(me().squad[i].key) or C().mv.has(me().squad[i].key) or str(me().squad[i].key).begins_with("y"))), "n": me().squad.size()}
 	M.st.save()
 	M.go("carm")
 

@@ -19,7 +19,7 @@ func dist() -> float:
 func ready_() -> bool:
 	if not M.G or M.G.mode != "play": return false
 	var m = M.G.m
-	return m.phase == "restart" and m.rs.team == 0 and m.rs.type in ["free", "pen", "shoot"] and not m.rs.tk.w and (dist() < 34.0)
+	return m.phase == "restart" and m.rs.team == 0 and (m.lock == null or m.rs.tk == m.lock) and m.rs.type in ["free", "pen", "shoot"] and not m.rs.tk.w and (dist() < 34.0)
 func tick(dt: float) -> void:
 	gt -= dt
 	var r := ready_()
@@ -86,7 +86,9 @@ func shoot() -> void:
 	pts.clear()
 func go(t: Vector2, sag: float, pw: float) -> void:
 	var m = M.G.m
-	if m.fkick(t.x, t.y, sag * m.T[0].dir, pw): Input.vibrate_handheld(20)
+	if m.fkick(t.x, t.y, sag * m.T[0].dir, pw):
+		if m.rs.type == "free": M.G.fkt = M.t
+		Input.vibrate_handheld(20)
 func joy(dt: float, l: Vector2, r: Vector2, held: bool) -> void: # الدراع: العصاية تنشّن، واليمين يلف، والتسديد قوة
 	if not on: return
 	cur.x = clampf(cur.x + l.x * dt * 5.0, -4.2, 4.2)

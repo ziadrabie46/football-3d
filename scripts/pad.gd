@@ -17,6 +17,10 @@ const MV := {
 	"opp": {"shoot": {"up": "كتف", "down": "زحلقة", "left": "قطع جانبي", "right": "قطع وتشتيت"}, "pass": {"up": "اللي فوق", "down": "اللي تحت", "left": "اللي شمال", "right": "اللي يمين"}, "through": {"up": "مصيدة تسلل", "down": "الحارس يخرج", "left": "اقفل الشمال", "right": "اقفل اليمين"}, "run": {"up": "اندفاع", "down": "غطّي ورا", "left": "زميل يضغط", "right": "ضغط جماعي"}}}
 const V4 := {"up": Vector2(0, -1), "down": Vector2(0, 1), "left": Vector2(-1, 0), "right": Vector2(1, 0)}
 const COL := {"run": Color("#ffd21f"), "pass": Color("#e6f2e0"), "shoot": Color("#d8452a"), "through": Color("#0f5a38")}
+var lay := LAY.duplicate(true)
+var thr := 24.0 # طول سحبة المهارة
+var edit := false # تعديل الأماكن
+var pick := ""
 var fin := {}
 var stick := Vector2.ZERO
 var origin := Vector2.ZERO
@@ -34,11 +38,11 @@ func _ready() -> void:
 
 func unit() -> float: return size.y / 390.0 * zoom
 func center(k: String) -> Vector2:
-	var l = LAY[k]
+	var l = lay[k]
 	var u := unit()
 	var right := (k != "stick") != lefty
 	return Vector2(size.x - l[0] * u if right else l[0] * u, size.y - l[1] * u)
-func radius(k: String) -> float: return LAY[k][2] * unit() * .5
+func radius(k: String) -> float: return lay[k][2] * unit() * .5
 func held(k: String): 
 	for f in fin.values():
 		if f.k == k: return f
@@ -53,11 +57,35 @@ static func dir4(v: Vector2) -> String:
 
 func _input(e: InputEvent) -> void:
 	if not on: return
+	if edit: return edit_in(e)
 	if e is InputEventScreenTouch:
 		if e.pressed: down(e.index, e.position - global_position)
 		else: up(e.index, e.canceled)
 	elif e is InputEventScreenDrag: move(e.index, e.position - global_position)
 
+func edit_in(e: InputEvent) -> void: # اسحب الزر لمكانه
+	if e is InputEventScreenTouch:
+		if not e.pressed:
+			fin.erase(e.index)
+			return
+		var p: Vector2 = e.position - global_position
+		for k in KEYS + ["stick"]:
+			if p.distance_to(center(k)) < radius(k) * 1.05:
+				pick = k
+				fin[e.index] = {"k": k, "o": center(k) - p}
+	elif e is InputEventScreenDrag and fin.has(e.index):
+		var k: String = fin[e.index].k
+		var c: Vector2 = e.position - global_position + fin[e.index].o
+		var u := unit()
+		var rr := radius(k)
+		c.x = clampf(c.x, rr, size.x - rr)
+		c.y = clampf(c.y, size.y * .16 + rr, size.y - rr * .9)
+		var right := (k != "stick") != lefty
+		lay[k][0] = (size.x - c.x if right else c.x) / u
+		lay[k][1] = (size.y - c.y) / u
+func set_lay(d: Dictionary) -> void:
+	lay = LAY.duplicate(true)
+	for k in d: if lay.has(k) and d[k] is Array and d[k].size() == 3: lay[k] = d[k].map(func(x): return float(x))
 func down(i: int, p: Vector2) -> void:
 	touched.emit()
 	var best := ""
@@ -95,7 +123,7 @@ func move(i: int, p: Vector2) -> void:
 		while h.size() > 1 and now - h[1][0] > 240: h.pop_front()
 		var d: Vector2 = p - h[0][1]
 		h.append([now, p])
-		if d.length() > 24.0 * u and now - f.last > 380:
+		if d.length() > thr * u and now - f.last > 380:
 			f.last = now
 			f.h = [[now, p]]
 			swiped.emit("run", dir4(d), d.normalized(), f)
@@ -138,6 +166,7 @@ func soft(p: Vector2, s: String, px: float, c: Color) -> void: # كلام بضل
 	txt(p, s, px, c)
 func _draw() -> void:
 	if not on: return
+	if edit and pick != "": draw_arc(center(pick), radius(pick) * 1.12, 0, TAU, 48, Color("#ffd21f"), 4.0, true)
 	var u := unit()
 	var st = held("stick")
 	var sc: Vector2 = origin if st else center("stick")
@@ -146,7 +175,7 @@ func _draw() -> void:
 	draw_arc(sc, sr, 0, TAU, 56, Color(1, 1, 1, .5 if st else .28), 1.6 * u, true)
 	draw_circle(sc + stick * sr * .68, sr * .4, Color(1, 1, 1, .5 if st else .26))
 	for k in KEYS:
-		var f = held(k)
+		var f = held(k) if not edit else null
 		var c := center(k)
 		var r := radius(k) * (.98 if f else .9)
 		var main: bool = k == "shoot" or k == "run"
@@ -159,6 +188,7 @@ func _draw() -> void:
 		if k == "run" and sit == "ball": # تذكير إن المهارات هنا
 			if f: txt(c + Vector2(0, 19 * u), "اسحب: مهارة", 11.0 * u, Color("#12301f"))
 			else: soft(c + Vector2(0, 19 * u), "اسحب: مهارة", 11.0 * u, Color.WHITE)
+	if edit: return
 	for k in KEYS: # الأربع اتجاهات حوالين الزر المضغوط، فوق كل حاجة
 		var f = held(k)
 		var c := center(k)
