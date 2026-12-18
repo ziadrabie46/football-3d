@@ -2037,9 +2037,19 @@ func recvOK(p):
 		p.assist = last
 		passBy = null
 
+# الواقف بالكورة والخصم لازق فيه بيخسرها: الضغط بيزيد مع الوقت
+var still := 0.0
+var still_o = null
 func duels(dt):
 	var o_ = owner
 	var b_ = b
+	if o_ != still_o:
+		still_o = o_
+		still = 0.0
+	if o_:
+		if Vector2(o_.vx, o_.vz).length() < 1.6 and o_.ev <= 0: still += dt * (.5 if o_.st == ST.SHIELD else 1.0)
+		else: still = maxf(0.0, still - dt * 2.5)
+	var prs := clampf(still - .9, 0.0, 4.0)
 	if (not o_) or ((o_.role == "GK") and (o_.st == ST.HOLD)):
 		return
 	for p in P:
@@ -2066,12 +2076,13 @@ func duels(dt):
 					p.pkT = 0.55
 					emit("miss", {"p": p})
 			return
-		if (not idle(p)) or (D > 1.05):
+		if (not idle(p)) or (D > 1.05 + prs * .22):
 			continue
 		var cv_1 = cover(p, o_)
 		var gap_2 = Vector2((b_.x - o_.x), (b_.z - o_.z)).length()
 		var user = (not o.ai[p.t]) and (p == ctrl)
 		var rate_ = (((((((1 - (cv_1 * 0.8)) if (cv_1 > 0.3) else (1.25 if (cv_1 < -0.2) else 1)) * (1 + clampf(((gap_2 - 1) * 1.1), 0, 1.4))) * (0.12 if (o_.ev > 0) else 1)) * (4 if (p.role == "GK") else (0.2 if user else (1.2 if (o_.t == u) else 1.15)))) * (pow(q(p.t), 2) if o.ai[p.t] else 0.9)) * (0.45 + (p.def / 130.0))) * (1.35 - ((o_.phy + o_.pac) / 290.0))
+		if o.ai[p.t]: rate_ = rate_ * (1.0 + prs * 1.1) + prs * .22
 		if R() < (rate_ * dt):
 			if R() < 0.1:
 				return foul(p, o_)
@@ -2503,7 +2514,7 @@ func goalStep(dt):
 			continue
 		if (p.t == gTeam) and (p.role != "GK"):
 			if p == s:
-				if gT < 2.2:
+				if gT < 3.3:
 					go(p, p.cor[0], p.cor[1], true, dt, true)
 					if (gT > 0.5) and (p.st == 0):
 						set_st(p, ST.JOY, joyK)
@@ -2520,7 +2531,7 @@ func goalStep(dt):
 			stop(p, dt)
 			if ((p.st == 0) and (gT > 0.4)) and (p.t != gTeam):
 				set_st(p, ST.SAD)
-	if gT > 4.6:
+	if gT > 6.4:
 		afterGoal()
 
 func afterGoal():

@@ -4,6 +4,7 @@ signal pressed(k, f)
 signal swiped(k, dir, vec, f)
 signal released(k, f, sec)
 signal dropped(k)
+signal touched
 const KEYS := ["run", "pass", "shoot", "through", "skill"]
 const LAY := {"run": [74, 74, 112], "pass": [192, 62, 100], "shoot": [84, 194, 100], "through": [190, 168, 88], "skill": [290, 104, 84], "stick": [124, 118, 132]}
 const FACE := {
@@ -58,6 +59,7 @@ func _input(e: InputEvent) -> void:
 	elif e is InputEventScreenDrag: move(e.index, e.position - global_position)
 
 func down(i: int, p: Vector2) -> void:
+	touched.emit()
 	var best := ""
 	var bd := 1.12
 	for k in KEYS:
@@ -133,22 +135,29 @@ func hexa(c: Vector2, r: float) -> PackedVector2Array:
 	var a := PackedVector2Array()
 	for i in 6: a.append(c + Vector2(sin(i * PI / 3), -cos(i * PI / 3)) * r)
 	return a
+func soft(p: Vector2, s: String, px: float, c: Color) -> void: # كلام بضل خفيف علشان يتقري فوق النجيلة
+	txt(p + Vector2(0, px * .07), s, px, Color(0, .05, .02, .6))
+	txt(p, s, px, c)
 func _draw() -> void:
 	if not on: return
 	var u := unit()
-	var sc: Vector2 = origin if held("stick") else center("stick")
+	var st = held("stick")
+	var sc: Vector2 = origin if st else center("stick")
 	var sr := radius("stick")
-	draw_circle(sc, sr, Color(.02, .2, .12, .45))
-	draw_arc(sc, sr, 0, TAU, 48, Color(.9, 1, .9, .45), 2.0 * u, true)
-	draw_circle(sc + stick * sr * .68, sr * .44, Color(.8, .95, .8, .6))
+	draw_circle(sc, sr, Color(0, .06, .03, .26 if st else .16))
+	draw_arc(sc, sr, 0, TAU, 56, Color(1, 1, 1, .5 if st else .28), 1.6 * u, true)
+	draw_circle(sc + stick * sr * .68, sr * .4, Color(1, 1, 1, .5 if st else .26))
 	for k in KEYS:
 		var f = held(k)
 		var c := center(k)
-		var r := radius(k) * (1.06 if f else 1.0)
-		draw_colored_polygon(hexa(c, r), Color(.92, .97, .9, .95))
-		draw_colored_polygon(hexa(c, r * .9), Color(COL[k], .92).lightened(.15 if f else 0.0))
-		var dark: bool = k == "run" or k == "pass"
-		txt(c, FACE[sit][k], 18.0 * u, Color("#12301f") if dark else Color.WHITE)
+		var r := radius(k) * (.98 if f else .9)
+		var main: bool = k == "shoot" or k == "run"
+		draw_colored_polygon(hexa(c, r), Color(COL[k], .88) if f else Color(0, .06, .03, .36))
+		var h := hexa(c, r)
+		h.append(h[0])
+		draw_polyline(h, Color(1, 1, 1, .95) if f else (Color(COL[k].lightened(.15), .95) if main else Color(1, 1, 1, .5)), (2.6 if main else 1.6) * u, true)
+		if f and (k == "run" or k == "pass"): txt(c, FACE[sit][k], 17.0 * u, Color("#12301f"))
+		else: soft(c, FACE[sit][k], 17.0 * u, Color.WHITE)
 	for k in KEYS: # الأربع اتجاهات حوالين الزر المضغوط، فوق كل حاجة
 		var f = held(k)
 		var c := center(k)

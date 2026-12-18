@@ -1,11 +1,18 @@
 extends Node
-# أصوات متولّدة بالحساب، من غير ملفات
+# أصوات الماتش: همهمة وأغاني المدرج وردود فعل الجمهور والمعلق
 const RATE := 22050
 var lib := {}
 var pool: Array = []
-var crowd := AudioStreamPlayer.new()
+var lay := {} # طبقات الجمهور الشغالة على طول
 var on := true
-var want := 0.0
+var talk := true
+var want := 0.0 # همهمة
+var sing := 0.0 # غنا
+var song := "chant1"
+var duck := 0.0
+var voice := ""
+var said := 0
+var said_p := 0
 func tone(sec: float, f: Callable) -> AudioStreamWAV:
 	var n := int(sec * RATE)
 	var b := PackedByteArray()
@@ -16,43 +23,70 @@ func tone(sec: float, f: Callable) -> AudioStreamWAV:
 	w.mix_rate = RATE
 	w.data = b
 	return w
+func setup(view) -> void:
+	for k in view.head.files:
+		if not k.begins_with("snd:"): continue
+		var s := AudioStreamWAV.new()
+		s.format = AudioStreamWAV.FORMAT_16_BITS
+		s.mix_rate = 24000
+		s.data = view.bytes(k)
+		lib[k.substr(4)] = s
+	for k in ["crowd", "chant1", "chant2"]:
+		if not lib.has(k): continue
+		lib[k].loop_mode = AudioStreamWAV.LOOP_FORWARD
+		lib[k].loop_end = lib[k].data.size() / 2
+		var p := AudioStreamPlayer.new()
+		p.stream = lib[k]
+		p.volume_db = -60.0
+		add_child(p)
+		lay[k] = p
 func _ready() -> void:
 	var hit := func(f0: float, f1: float, v: float, nz: float) -> Callable:
 		return func(t: float, k: float) -> float: return sin(TAU * (f0 * t + (f1 - f0) * t * k * .5)) * v * pow(1.0 - k, 2.0) + randf_range(-1, 1) * nz * pow(1.0 - k, 4.0)
 	lib.tap = tone(.07, hit.call(210.0, 120.0, .12, .05))
 	lib.trap = tone(.11, hit.call(170.0, 80.0, .25, .1))
-	lib.passing = tone(.14, hit.call(190.0, 70.0, .42, .16))
-	lib.shot = tone(.26, hit.call(150.0, 38.0, .9, .4))
 	lib.head = tone(.11, hit.call(260.0, 110.0, .35, .08))
-	lib.net = tone(.32, func(_t: float, k: float) -> float: return randf_range(-1, 1) * .35 * pow(1.0 - k, 2.0))
 	lib.post = tone(.7, func(t: float, k: float) -> float: return (sin(TAU * 420 * t) * .35 + sin(TAU * 1130 * t) * .18 + sin(TAU * 1890 * t) * .1) * pow(1.0 - k, 3.0))
 	lib.whistle = tone(.5, func(t: float, k: float) -> float: return signf(sin(TAU * 2750 * t + sin(TAU * 32 * t) * 3.0)) * .07 * minf(1.0, minf(k, 1.0 - k) * 20.0))
-	var l := [0.0, 0.0]
-	var cw := tone(3.0, func(_t: float, k: float) -> float:
-		l[0] = l[0] * .9 + randf_range(-1, 1) * .1
-		l[1] = l[1] * .985 + l[0] * .12
-		return (l[0] * .6 + l[1]) * minf(1.0, minf(k, 1.0 - k) * 30.0))
-	cw.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	cw.loop_end = cw.data.size() / 2
-	crowd.stream = cw
-	crowd.volume_db = -60.0
-	add_child(crowd)
-	for i in 8:
+	for i in 10:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		pool.append(p)
+	if DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH):
+		for v in DisplayServer.tts_get_voices():
+			if str(v.language).begins_with("ar") and (voice == "" or str(v.language).contains("EG")): voice = v.id
 func play(n: String, v := 1.0) -> void:
 	if not on or not lib.has(n): return
 	for p in pool:
 		if not p.playing:
 			p.stream = lib[n]
 			p.volume_db = linear_to_db(clampf(v, .05, 1.2))
+			p.pitch_scale = randf_range(.95, 1.05) if n in ["tap", "passing", "shot", "trap"] else 1.0
 			p.play()
 			return
-func hit(n: String, v: float) -> void: play("passing" if n == "pass" or n == "clear" else n, clampf(v / 22.0, .45, 1.15))
+func hit(n: String, v: float) -> void: play("passing" if n == "pass" or n == "clear" else n, clampf(v / 22.0, .4, 1.15))
 func whistle(n := 1) -> void:
 	for i in n: get_tree().create_timer(i * .45).timeout.connect(play.bind("whistle"))
+func react(n: String, v := .9, quiet := .5) -> void: # رد فعل الجمهور فوق الهمهمة
+	play(n, v)
+	duck = maxf(duck, quiet)
+func say(s: String, p := 1) -> void: # صوت المعلق من الموبايل نفسه
+	if not on or not talk or voice == "": return
+	var now := Time.get_ticks_msec()
+	if DisplayServer.tts_is_speaking():
+		if p <= said_p: return
+		DisplayServer.tts_stop()
+	elif p < 2 and now - said < 3500: return
+	said = now
+	said_p = p
+	DisplayServer.tts_speak(s, voice, 85, 1.15 if p > 2 else 1.0, 1.15 if p > 1 else 1.05, 0, true)
+func hush() -> void:
+	if voice != "": DisplayServer.tts_stop()
 func _process(dt: float) -> void:
-	var v := want if on else 0.0
-	if v > .01 and not crowd.playing: crowd.play()
-	crowd.volume_db = lerpf(crowd.volume_db, linear_to_db(maxf(.001, v)), 1.0 - exp(-dt * 3.0))
+	duck = move_toward(duck, 0.0, dt * .22)
+	for k in lay:
+		var v := (want if k == "crowd" else (sing if k == song else 0.0)) * (1.0 - duck) if on else 0.0
+		var p: AudioStreamPlayer = lay[k]
+		if v > .01 and not p.playing: p.play()
+		p.volume_db = lerpf(p.volume_db, linear_to_db(maxf(.001, v)), 1.0 - exp(-dt * (3.0 if k == "crowd" else 1.1)))
+		if v <= .01 and p.playing and p.volume_db < -55.0: p.stop()

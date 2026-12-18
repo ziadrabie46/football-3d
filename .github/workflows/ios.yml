@@ -80,6 +80,33 @@ jobs:
         run: |
           gh release create "$TAG" "$APP.ipa" --target "$GITHUB_SHA" --title "Football 3D - iPhone" \
             --notes "Unsigned IPA. Install with AltStore or Sideloadly." || gh release view "$TAG"
+  web:
+    runs-on: ubuntu-latest
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Godot 4.8 + web template (official builds)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/g" && cd "$RUNNER_TEMP/g"
+          gh release download "$GODOT" -R godotengine/godot-builds -p "Godot_v${GODOT}_linux.x86_64.zip" -O godot.zip
+          gh release download "$GODOT" -R godotengine/godot-builds -p "Godot_v${GODOT}_export_templates.tpz" -O t.tpz
+          unzip -q godot.zip
+          T="$HOME/.local/share/godot/export_templates/4.8.stable"
+          mkdir -p "$T" && unzip -j -q t.tpz 'templates/web_nothreads_release.zip' 'templates/web_nothreads_debug.zip' templates/version.txt -d "$T"
+          echo "BIN=$PWD/Godot_v${GODOT}_linux.x86_64" >> "$GITHUB_ENV"
+      - name: Export
+        run: |
+          set -euo pipefail
+          "$BIN" --headless --path . --import
+          mkdir -p web && "$BIN" --headless --path . --export-release "Web" web/index.html
+          test -s web/index.wasm && test -s web/index.pck && ls -l web
+          (cd web && zip -qr ../Football3D-web.zip .)
+      - name: Release
+        if: github.ref == 'refs/heads/main'
+        run: |
+          gh release create "web-$GITHUB_SHA" Football3D-web.zip --target "$GITHUB_SHA" --latest=false --title "Football 3D - Web" --notes "Browser build." || gh release view "web-$GITHUB_SHA"
   retry:
     # No Mac picked the job up (GitHub cancels it after 15 minutes): queue it again, 12 times at most.
     needs: ipa

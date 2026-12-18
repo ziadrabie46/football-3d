@@ -3,7 +3,7 @@ extends RefCounted
 const D = preload("res://scripts/data.gd")
 const PATH := "user://save.json"
 const RN := ["ربع النهائي", "نصف النهائي", "النهائي"]
-var S := {"me": 0, "op": 3, "k1": "h", "k2": "h", "form": "4-3-3", "lg": null, "cup": null, "hon": [], "set": {"minute": 3, "spd": 1, "diff": 0, "time": 0, "cam": 1, "zoom": 1, "snd": 1, "rep": 1, "low": 0, "aP": 2, "lefty": 0, "pad": 1}}
+var S := {"me": 0, "op": 3, "k1": "h", "k2": "h", "form": "4-3-3", "lg": null, "cup": null, "hon": [], "set": {"minute": 3, "spd": 1, "diff": 0, "time": 2, "cam": 1, "zoom": 1, "snd": 1, "rep": 1, "low": 0, "aP": 2, "lefty": 0, "pad": 1, "talk": 1}, "v": 2, "ed": {}}
 func load_all() -> void:
 	if not FileAccess.file_exists(PATH): return
 	var d = JSON.parse_string(FileAccess.get_file_as_string(PATH))
@@ -13,12 +13,53 @@ func load_all() -> void:
 				for q in d.set:
 					if S.set.has(q): S.set[q] = int(d.set[q])
 			elif S.has(k): S[k] = d[k]
+		if int(d.get("v", 1)) < 2: # تحديث قديم: الليل والكاميرا التلفزيونية هما الأساس
+			S.set.time = 2
+			S.set.cam = 1
+		S.v = 2
 	S.me = int(S.me) % 8
 	S.op = int(S.op) % 8
 	if not D.FORMS.has(S.form): S.form = "4-3-3"
+	if not S.ed is Dictionary: S.ed = {}
+	for c in S.ed: ed_apply(int(c))
 func save() -> void:
 	var f := FileAccess.open(PATH, FileAccess.WRITE)
 	if f: f.store_string(JSON.stringify(S))
+
+# تعديلات الفرق: بنحفظ اللي اتغيّر بس، والأصل محفوظ علشان الرجوع
+static var orig := {}
+func ed_apply(c: int) -> void:
+	if c < 0 or c > 7: return
+	if not orig.has(c): orig[c] = D.CLUBS[c].duplicate(true)
+	var q: Dictionary = orig[c].duplicate(true)
+	var e = S.ed.get(str(c))
+	if e is Dictionary:
+		for k in e:
+			var x = e[k]
+			var a: PackedStringArray = str(k).split("/")
+			if a.size() == 2:
+				var i := int(a[0])
+				if i < 0 or i >= q.squad.size(): continue
+				var o: Dictionary = q.squad[i]
+				var kk := a[1]
+				if kk.begins_with("look."):
+					o = o.look
+					kk = kk.substr(5)
+				if o.has(kk): o[kk] = (float(x) if kk == "h" else int(x)) if not x is String else (x if x.strip_edges() != "" else o[kk])
+			elif k in ["n", "s"]: q[k] = x if str(x).strip_edges() != "" else q[k]
+			elif str(k).begins_with("h") and str(k).length() == 2:
+				var j := int(str(k)[1])
+				q.h[j] = int(x) if j == 4 else x
+	D.CLUBS[c] = q
+func ed_set(c: int, i: int, k: String, x) -> void:
+	if not S.ed.has(str(c)): S.ed[str(c)] = {}
+	S.ed[str(c)][k if i < 0 else "%d/%s" % [i, k]] = x
+	ed_apply(c)
+	save()
+func ed_reset(c: int) -> void:
+	S.ed.erase(str(c))
+	ed_apply(c)
+	save()
 
 static func ovr(p) -> int:
 	var v := 0.0

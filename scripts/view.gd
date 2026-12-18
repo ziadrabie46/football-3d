@@ -7,8 +7,8 @@ const D = preload("res://scripts/data.gd")
 const HAIR := ["", "short", "afro", "moh", "tail", "bun", "fade"]
 const TIMES := [
 	{"sun": Vector3(.45, .78, .42), "sc": Vector3(1.75, 1.6, 1.35), "sky": Vector3(.5, .6, .78), "gnd": Vector3(.2, .25, .15), "z": Vector3(.10, .30, .66), "hz": Vector3(.62, .78, .9), "fog": Vector3(.6, .72, .82), "fd": .0016, "n": 0.0, "sh": Vector3(.45, .78, .42), "sa": .5},
-	{"sun": Vector3(-.75, .42, .4), "sc": Vector3(2.1, 1.25, .66), "sky": Vector3(.46, .42, .56), "gnd": Vector3(.22, .18, .13), "z": Vector3(.16, .17, .42), "hz": Vector3(.98, .52, .26), "fog": Vector3(.8, .5, .36), "fd": .0022, "n": 0.0, "sh": Vector3(-.75, .42, .4), "sa": .48},
-	{"sun": Vector3(.3, .85, .42), "sc": Vector3(1.6, 1.65, 1.75), "sky": Vector3(.5, .56, .68), "gnd": Vector3(.2, .27, .18), "z": Vector3(.005, .009, .025), "hz": Vector3(.03, .045, .08), "fog": Vector3(.06, .085, .12), "fd": .0028, "n": 1.0, "sh": Vector3(.5, .85, .45), "sa": .34}]
+	{"sun": Vector3(-.75, .42, .4), "sc": Vector3(1.95, 1.42, 1.0), "sky": Vector3(.5, .46, .62), "gnd": Vector3(.22, .2, .16), "z": Vector3(.16, .17, .42), "hz": Vector3(.98, .52, .26), "fog": Vector3(.72, .5, .42), "fd": .0017, "n": 0.0, "sh": Vector3(-.75, .42, .4), "sa": .48},
+	{"sun": Vector3(.3, .85, .42), "sc": Vector3(1.85, 1.9, 1.95), "sky": Vector3(.46, .52, .66), "gnd": Vector3(.2, .27, .18), "z": Vector3(.005, .009, .025), "hz": Vector3(.03, .045, .08), "fog": Vector3(.05, .075, .12), "fd": .0024, "n": 1.0, "sh": Vector3(.5, .85, .45), "sa": .34}]
 var head := {}
 var blob: PackedByteArray
 var base := 0
@@ -28,6 +28,11 @@ var hit := Vector4.ZERO
 var last_ball := Vector3.ZERO
 var low := false
 var cup := MeshInstance3D.new()
+var flags := MultiMeshInstance3D.new()
+var glows: Array = []
+var conf := CPUParticles3D.new()
+var smoke: Array = []
+var shake := 0.0
 
 static func lin(h: String) -> Vector3:
 	var c := Color(h)
@@ -69,7 +74,7 @@ func build() -> void:
 	for i in 16:
 		var m = head.rig.ib[i]
 		skin.add_bind(i, Transform3D(Vector3(m[0], m[4], m[8]), Vector3(m[1], m[5], m[9]), Vector3(m[2], m[6], m[10]), Vector3(m[3], m[7], m[11])))
-	var codes := {"MAN": Sh.MAN, "SHADOW": Sh.SHADOW, "FIELD": Sh.FIELD, "WORLD": Sh.WORLD, "NET": Sh.NET, "SKY": Sh.SKY}
+	var codes := {"MAN": Sh.MAN, "SHADOW": Sh.SHADOW, "FIELD": Sh.FIELD, "WORLD": Sh.WORLD, "NET": Sh.NET, "SKY": Sh.SKY, "FLAG": Sh.FLAG, "GLOW": Sh.GLOW}
 	for k in codes: mats[k] = mat(codes[k])
 	mats.MAN.set_shader_parameter("uNum", texture("num.png", true))
 	mats.MAN.set_shader_parameter("uFace", texture("face.png"))
@@ -118,6 +123,139 @@ func build() -> void:
 	cup.visible = false
 	add_child(cup)
 	for i in 23: men.append(make_man())
+	build_life()
+
+# أعلام في المدرج، ووهج الكشافات، وقصاصات ودخان الأهداف
+static func seat(side: int, along: float, up: float) -> Vector3: # نقطة على المدرج السفلي. side: 0 قدام، 1 ورا، 2 شمال، 3 يمين
+	var y := 1.3 + up * 10.8
+	if side < 2: return Vector3(along, y, (41.5 + up * 12.6) * (-1 if side == 0 else 1))
+	return Vector3((60.0 + up * 12.6) * (-1 if side == 2 else 1), y, along)
+func build_life() -> void:
+	var q := PlaneMesh.new()
+	q.size = Vector2(2.6, 1.7)
+	q.subdivide_width = 9
+	q.orientation = PlaneMesh.FACE_Z
+	q.center_offset = Vector3(1.3, 0, 0)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.use_custom_data = true
+	mm.mesh = q
+	mm.instance_count = 74
+	flags.multimesh = mm
+	flags.material_override = mats.FLAG
+	flags.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	flags.custom_aabb = AABB(Vector3(-90, 0, -70), Vector3(180, 30, 140))
+	add_child(flags)
+	var qd := QuadMesh.new()
+	qd.size = Vector2(2, 2)
+	for x in [-71.0, -51.6, 51.6, 71.0]:
+		for z in [-1, 1]:
+			var g := MeshInstance3D.new()
+			g.mesh = qd
+			g.material_override = mats.GLOW
+			g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			g.custom_aabb = AABB(Vector3(-2, -2, -2), Vector3(4, 4, 4))
+			g.transform = Transform3D(Basis.from_scale(Vector3.ONE * 17.0), Vector3(x, 31.4, z * (33.2 if absf(x) > 60 else 52.8)))
+			add_child(g)
+			glows.append(g)
+	var part := func(n: CPUParticles3D, mesh: Mesh, amount: int, life: float):
+		n.mesh = mesh
+		n.amount = amount
+		n.lifetime = life
+		n.one_shot = true
+		n.emitting = false
+		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(n)
+	var bit := QuadMesh.new()
+	bit.size = Vector2(.13, .2)
+	var bm := StandardMaterial3D.new()
+	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	bm.vertex_color_use_as_albedo = true
+	bit.material = bm
+	part.call(conf, bit, 260, 6.5)
+	conf.explosiveness = .75
+	conf.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	conf.emission_box_extents = Vector3(13, 2.5, 12)
+	conf.direction = Vector3(0, 1, 0)
+	conf.spread = 60.0
+	conf.initial_velocity_min = 1.0
+	conf.initial_velocity_max = 5.0
+	conf.gravity = Vector3(.3, -1.5, 0)
+	conf.damping_min = .5
+	conf.damping_max = 1.2
+	conf.angular_velocity_min = -320.0
+	conf.angular_velocity_max = 320.0
+	conf.angle_max = 360.0
+	conf.particle_flag_rotate_y = true
+	var fade := Gradient.new()
+	fade.offsets = PackedFloat32Array([0.0, .12, .6, 1.0])
+	fade.colors = PackedColorArray([Color(1, 1, 1, 0), Color(1, 1, 1, .8), Color(1, 1, 1, .4), Color(1, 1, 1, 0)])
+	var grow := Curve.new()
+	grow.add_point(Vector2(0, .25))
+	grow.add_point(Vector2(1, 1))
+	for i in 4:
+		var pm := QuadMesh.new()
+		pm.size = Vector2(9, 9)
+		var sm := mat(Sh.PUFF)
+		pm.material = sm
+		var n := CPUParticles3D.new()
+		part.call(n, pm, 16, 5.0)
+		n.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+		n.emission_sphere_radius = 1.2
+		n.direction = Vector3(.2, 1, 0)
+		n.spread = 18.0
+		n.initial_velocity_min = 1.2
+		n.initial_velocity_max = 3.2
+		n.gravity = Vector3(.5, .2, 0)
+		n.color_ramp = fade
+		n.scale_amount_curve = grow
+		smoke.append(n)
+func paint_flags(a: String, b: String, c: String, d: String) -> void: # أغلبهم لصاحب الأرض
+	var mm: MultiMesh = flags.multimesh
+	var R := RandomNumberGenerator.new()
+	R.seed = 5
+	for i in mm.instance_count:
+		var away := i % 5 == 4
+		var side: int = [0, 0, 2, 3, 0, 1][i % 6]
+		var al := R.randf_range(-42, 42) if side < 2 else R.randf_range(-26, 26)
+		if away:
+			side = 0 if i % 2 else 3
+			al = R.randf_range(27, 44) if side == 0 else R.randf_range(-26, -8)
+		var p := seat(side, al, R.randf_range(.1, .8)) + Vector3(0, 2.3, 0)
+		var yaw: float = [0.0, PI, PI * .5, -PI * .5][side] + R.randf_range(-.5, .5)
+		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * R.randf_range(.6, 1.15)), p))
+		var x := lin(c if away else a)
+		var y := lin(d if away else b)
+		mm.set_instance_color(i, Color(x.x, x.y, x.z, R.randf()))
+		mm.set_instance_custom_data(i, Color(y.x, y.y, y.z, float(R.randi() % 4) / 8.0))
+func cheer(side: float, a: String, b: String) -> void: # احتفال الهدف: قصاصات من فوق ودخان بألوان الفريق ورا الجون
+	conf.position = Vector3(side * 43.0, 10.0, 0)
+	var g := Gradient.new()
+	g.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CONSTANT
+	g.offsets = PackedFloat32Array([0.0, .4, .75])
+	g.colors = PackedColorArray([Color(a), Color(b), Color("#ffd21f")])
+	conf.color_initial_ramp = g
+	conf.amount = 110 if low else 260
+	conf.visible = true
+	conf.restart()
+	conf.emitting = true
+	var col := Color(a) if Color(a).get_luminance() < .8 else Color(b)
+	for i in smoke.size():
+		smoke[i].position = seat(3 if side > 0 else 2, -21.0 + i * 14.0, .12) + Vector3(0, .5, 0)
+		(smoke[i].mesh.material as ShaderMaterial).set_shader_parameter("uC", lin(col.lightened(.2).to_html(false)))
+		smoke[i].visible = not low
+		smoke[i].restart()
+		smoke[i].emitting = not low
+func calm() -> void:
+	conf.restart()
+	conf.emitting = false
+	conf.visible = false
+	for n in smoke:
+		n.restart()
+		n.emitting = false
+		n.visible = false
 
 func put(m: Mesh, mt: Material) -> MeshInstance3D:
 	var i := MeshInstance3D.new()
@@ -284,10 +422,15 @@ func set_time(i: int) -> void:
 		m.set_shader_parameter("uSun", e.sun.normalized()); m.set_shader_parameter("uSunC", e.sc); m.set_shader_parameter("uSky", e.sky); m.set_shader_parameter("uGnd", e.gnd)
 		m.set_shader_parameter("uFogC", e.fog); m.set_shader_parameter("uFog", e.fd); m.set_shader_parameter("uNight", e.n)
 	mats.SHADOW.set_shader_parameter("uSh", e.sh); mats.SHADOW.set_shader_parameter("uA", e.sa)
+	for g in glows: g.visible = i > 0
+	mats.GLOW.set_shader_parameter("uPow", 1.15 if i == 2 else .4)
 	mats.SKY.set_shader_parameter("uZ", e.z); mats.SKY.set_shader_parameter("uHz", e.hz)
-func set_crowd(a: String, b: String, c: String) -> void:
+func set_crowd(a: String, b: String, c: String, d := "#ffffff") -> void:
+	paint_flags(a, b, c, d)
 	mats.WORLD.set_shader_parameter("uC1", lin(a)); mats.WORLD.set_shader_parameter("uC2", lin(b)); mats.WORLD.set_shader_parameter("uC3", lin(c))
-func excite(v: float) -> void: mats.WORLD.set_shader_parameter("uExc", v)
+func excite(v: float) -> void:
+	mats.WORLD.set_shader_parameter("uExc", v)
+	mats.FLAG.set_shader_parameter("uExc", v)
 
 # حلقات وعلامات على الأرض
 func mark(kind: String, p: Vector3, s: float, c: Color) -> void:
@@ -324,9 +467,13 @@ func look_from(e: Vector3, t: Vector3, f: float, ox := 0.0, oy := 0.0) -> void:
 		var vp := get_viewport().get_visible_rect().size
 		var h := tan(f * .5)
 		cam.position += cam.basis * Vector3(-ox * h * vp.x / maxf(1.0, vp.y), -oy * h, 0) * e.distance_to(t)
+	if shake > .002:
+		var k := Time.get_ticks_msec() * .001
+		cam.position += (cam.basis.x * sin(k * 47.0) + cam.basis.y * sin(k * 61.0 + 1.0)) * shake * .1
 	sky.position = cam.position
 
 func _process(dt: float) -> void:
+	shake *= pow(.02, dt)
 	if hit.w > .001:
 		hit.w *= pow(.12, dt)
 		mats.NET.set_shader_parameter("uHit", hit)
