@@ -8,6 +8,8 @@ const Store = preload("res://scripts/store.gd")
 const D = preload("res://scripts/data.gd")
 const Talk = preload("res://scripts/talk.gd")
 const Show = preload("res://scripts/show.gd")
+const Board = preload("res://scripts/board.gd")
+const MON := ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"]
 const BOOT := [["#17181a", "#f2f2f2"], ["#ff4a26", "#ffffff"], ["#f3f3ee", "#111111"], ["#1a6ed8", "#f6e04a"], ["#b9f227", "#15251a"], ["#e8b83a", "#ffffff"]]
 const GLOVE := ["#f2f2f2", "#e5391f", "#1c9bd6", "#c6ff3a"]
 const TYPE := {"shoot": {"up": "chip", "down": "low", "left": "curl", "right": "power"}, "pass": {"up": "lob", "down": "onetwo", "left": "fast", "right": "wide"}, "through": {"up": "lob", "down": "heel", "left": "curl", "right": "fast"}}
@@ -40,6 +42,11 @@ var fw := Vector2(0, -1)
 var keyf := {}
 var ed := 0 # النادي اللي بيتعدّل
 var edp := 0
+var lc := 0 # النادي اللي تشكيلته مفتوحة
+var lsel := -1 # رقم اللاعب المختار في قايمة النادي
+var ltab := "be"
+var lnote := ""
+var pickw := "me"
 
 func _ready() -> void:
 	st.load_all()
@@ -55,7 +62,12 @@ func _ready() -> void:
 	snd.setup(view)
 	font = view.font("font")
 	bold = view.font("bold")
-	for i in 8: crests.append(view.texture("crest%d.png" % i))
+	for i in D.CLUBS.size():
+		if D.CLUBS[i].has("crest"):
+			var im := Image.new()
+			im.load_png_from_buffer(Marshalls.base64_to_raw(D.CLUBS[i].crest))
+			crests.append(ImageTexture.create_from_image(im))
+		else: crests.append(view.texture("crest%d.png" % i))
 	add_child(ui)
 	show = Show.new()
 	show.M = self
@@ -226,9 +238,11 @@ func scr_home() -> void:
 	p.custom_minimum_size.y = 120
 	v.add_child(p)
 	v.add_child(text("%s ضد %s" % [D.CLUBS[S.me].n, D.CLUBS[S.op].n], 24, Color("#b9c6c9")))
-	v.add_child(btn("غيّر الفرق والأطقم والخطة", func():
+	v.add_child(row([btn("اختار الفرق", func():
 		kind = "quick"
-		go("pre")))
+		go("pre"), false, 30), btn("التشكيلة", func():
+		kind = "quick"
+		open_line(S.me), false, 30)]))
 	v.add_child(row([btn("الكأس", go.bind("cup"), false, 30), btn("الدوري", go.bind("league"), false, 30)]))
 	v.add_child(row([btn("الإعدادات", go.bind("settings"), false, 30), btn("التدريب", func():
 		kind = "train"
@@ -244,14 +258,16 @@ func scr_pre() -> void:
 	var o := foe()
 	var step := func(w: String, d: int):
 		while true:
-			S[w] = (S[w] + d + 8) % 8
+			S[w] = posmod(S[w] + d, D.CLUBS.size())
 			if S.me != S.op: break
 		st.save()
 		go("pre")
 	for w in [["me", S.me, "k1", "فريقك"], ["op", o, "k2", "الخصم"]]:
 		v.add_child(text(w[3], 22, Color("#b9c6c9")))
-		var n := text("%s  %d" % [D.CLUBS[w[1]].n, Store.rating(w[1])], 30, Color.WHITE, true)
-		n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var n := btn("%s  %d" % [D.CLUBS[w[1]].n, Store.rating(w[1])], func():
+			if kind != "quick": return
+			pickw = w[0]
+			go("clubs"), false, 30)
 		var r := row([crest(w[1], 70), n])
 		if kind == "quick":
 			for q in [["‹", 1], ["›", -1]]:
@@ -272,12 +288,186 @@ func scr_pre() -> void:
 			b.button_group = g
 			b.button_pressed = S[w[2]] == q[0]
 			kr.add_child(b)
+		kr.add_child(btn("التشكيلة", func(): open_line(w[1]), false, 22))
 		v.add_child(kr)
-	v.add_child(forms(func(f):
-		S.form = f
-		st.save(), S.form))
 	v.add_child(btn("ابدأ الماتش", start, true, 34))
 	v.add_child(btn("رجوع", go.bind("home" if kind == "quick" else kind)))
+func scr_clubs() -> void:
+	var v := panel(.94, "اختار " + ("فريقك" if pickw == "me" else "الخصم"))
+	var g := GridContainer.new()
+	g.columns = 4
+	g.add_theme_constant_override("h_separation", 10)
+	g.add_theme_constant_override("v_separation", 10)
+	v.add_child(g)
+	for i in D.CLUBS.size():
+		var b := btn("%s\n%d" % [D.CLUBS[i].n, Store.rating(i)], func():
+			var other := "op" if pickw == "me" else "me"
+			if S[other] == i: S[other] = S[pickw]
+			S[pickw] = i
+			st.save()
+			go("pre"), i == S[pickw], 23)
+		b.icon = crests[i]
+		b.expand_icon = true
+		b.custom_minimum_size = Vector2(0, 92)
+		b.add_theme_constant_override("icon_max_width", 64)
+		g.add_child(b)
+	v.add_child(btn("رجوع", go.bind("pre")))
+
+# ---------- التشكيلة: رسمة الملعب، الدكة، وباقي الفريق
+static func num(p) -> String: return str(int(p.num)) if int(p.num) > 0 else "" # رقم مش موثّق = فاضي
+static func role(p) -> String: return "" if p.get("nopos", false) else D.POSN[p.pos]
+func day(d: String) -> String:
+	var a := d.split("-")
+	return "%d %s %s" % [int(a[2]), MON[int(a[1]) - 1], a[0]] if a.size() == 3 else d
+func open_line(c: int) -> void:
+	lc = c
+	lsel = -1
+	ltab = "be"
+	lnote = ""
+	go("line")
+func two(title: String) -> Array: # ملعب على الشمال وقايمة على اليمين
+	clear()
+	var p := PanelContainer.new()
+	root.add_child(p)
+	p.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	p.anchor_left = .015
+	p.anchor_right = .985
+	p.anchor_top = .025
+	p.anchor_bottom = .975
+	var h := HBoxContainer.new()
+	h.layout_direction = Control.LAYOUT_DIRECTION_LTR
+	h.add_theme_constant_override("separation", 18)
+	p.add_child(h)
+	var bo := Board.new()
+	bo.M = self
+	bo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bo.size_flags_stretch_ratio = 1.0
+	h.add_child(bo)
+	var v := VBoxContainer.new()
+	v.layout_direction = Control.LAYOUT_DIRECTION_RTL
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.size_flags_stretch_ratio = .98
+	v.add_theme_constant_override("separation", 8)
+	h.add_child(v)
+	if title != "": v.add_child(text(title, 30, Color.WHITE, true))
+	return [bo, v]
+func para(s: String, z := 19, c := Color("#b9c6c9")) -> Label:
+	var l := text(s, z, c)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = 100
+	return l
+func tabs(l: Array, cur: String, f: Callable) -> HBoxContainer:
+	var g := ButtonGroup.new()
+	var r := row([])
+	for q in l:
+		var b := btn(q[1], f.bind(q[0]), false, 23)
+		b.custom_minimum_size.y = 54
+		b.toggle_mode = true
+		b.button_group = g
+		b.button_pressed = cur == q[0]
+		r.add_child(b)
+	return r
+func people(v: VBoxContainer) -> VBoxContainer:
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(sc)
+	var l := VBoxContainer.new()
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.add_theme_constant_override("separation", 6)
+	sc.add_child(l)
+	return l
+func man(p, f: Callable, on := false, extra := "") -> Button:
+	var b := btn("", f, on, 22)
+	b.custom_minimum_size.y = 58
+	var r := row([text(num(p), 24, DARK if on else YEL, true), text(p.n, 23, DARK if on else Color.WHITE, true), text(extra if extra != "" else "%s  %d" % [role(p), Store.ovr(p)], 20, DARK if on else Color("#b9c6c9"))])
+	r.get_child(0).custom_minimum_size.x = 46
+	r.get_child(1).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r.get_child(1).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(r)
+	r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	r.offset_left = 12
+	r.offset_right = -12
+	b.name = "m%d" % int(p.id)
+	return b
+func scr_line() -> void:
+	var c: Dictionary = D.CLUBS[lc]
+	var sq: Array = c.squad
+	var l := Store.line(lc)
+	var a := two("")
+	var bo = a[0]
+	var v: VBoxContainer = a[1]
+	var k := Store.kit(lc, "h")
+	bo.slots = D.FORMS[l.f]
+	bo.kit = k
+	bo.gk = Store.kit(lc, "g")
+	bo.men = l.xi.map(func(i): return {"n": nm(sq[i]), "num": num(sq[i])})
+	bo.sel = l.xi.find(lsel) if lsel >= 0 else -1
+	bo.picked.connect(func(s): line_tap(int(l.xi[s])))
+	var t := text("%s  %d" % [c.n, Store.rating(lc)], 28, Color.WHITE, true)
+	v.add_child(row([crest(lc, 52), t]))
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var mine: bool = Store.lu.has(str(lc))
+	if mine: v.add_child(para("دي تشكيلتك إنت. تقدر ترجّع الأصلية من تحت."))
+	elif c.get("doc", false): v.add_child(para("تشكيلة آخر ماتش في الدوري: ضد %s، %s، النتيجة %s" % [c.vs, day(c.date), c.score]))
+	elif c.has("src"): v.add_child(para("مفيش كشف موثّق لآخر ماتش، فدي تشكيلة مختارة من قايمة النادي."))
+	if lsel >= 0:
+		var p: Dictionary = sq[lsel]
+		v.add_child(para("%s%s  %s\nاختار لاعب من القايمة أو من الملعب يبدّل معاه." % [num(p) + "  " if num(p) != "" else "", p.n, role(p)], 22, YEL))
+	elif lnote != "": v.add_child(para(lnote, 21, YEL))
+	else: v.add_child(para("دوس على لاعب في الملعب، وبعدها على اللي ييجي مكانه.", 20, Color.WHITE))
+	var rest: Array = range(sq.size()).filter(func(i): return not l.xi.has(i) and not l.be.has(i))
+	if rest.size():
+		v.add_child(tabs([["be", "الدكة (%d)" % l.be.size()], ["rest", "باقي الفريق (%d)" % rest.size()]], ltab, func(x):
+			ltab = x
+			go("line")))
+	else: ltab = "be"
+	var lst := people(v)
+	for i in (l.be if ltab == "be" else rest): lst.add_child(man(sq[i], line_tap.bind(i), i == lsel))
+	if c.has("src"): lst.add_child(para("المصدر: %s\nآخر تحديث للبيانات: %s" % [c.src, day(c.upd)], 16))
+	v.add_child(forms(func(f):
+		var n := Store.line(lc)
+		n.xi = Store.auto_xi(lc, f)
+		n.f = f
+		st.keep_line(lc, n)
+		lsel = -1
+		go("line"), l.f))
+	var bt := row([btn("تمام", func():
+		lsel = -1
+		lnote = ""
+		go("pre"), true, 26)])
+	if mine: bt.add_child(btn("رجّع الأصلية", func():
+		st.keep_line(lc, null)
+		lsel = -1
+		lnote = ""
+		go("line"), false, 22))
+	v.add_child(bt)
+func line_tap(i: int) -> void:
+	var sq: Array = D.CLUBS[lc].squad
+	lnote = ""
+	if lsel < 0 or lsel == i:
+		lsel = -1 if lsel == i else i
+		return go("line")
+	var l := Store.line(lc)
+	if not l.xi.has(i) and not l.xi.has(lsel) and l.be.has(i) == l.be.has(lsel): # اتنين من نفس القايمة: غيّر الاختيار
+		lsel = i
+		return go("line")
+	for q in [[i, lsel], [lsel, i]]: # الحارس مكانه للحراس بس
+		var s: int = l.xi.find(q[0])
+		if s >= 0 and (D.FORMS[l.f][s][0] == "GK") != (sq[q[1]].pos == "GK"):
+			lsel = -1
+			lnote = "مكان الحارس بيتبدل مع حارس بس."
+			return go("line")
+	for a in [l.xi, l.be]:
+		for j in a.size():
+			if a[j] == i: a[j] = lsel
+			elif a[j] == lsel: a[j] = i
+	st.keep_line(lc, l)
+	lnote = "تم: %s بدل %s" % [nm(sq[lsel]), nm(sq[i])] if l.xi.has(lsel) else "تم: %s بدل %s" % [nm(sq[i]), nm(sq[lsel])]
+	lsel = -1
+	go("line")
 func forms(f: Callable, cur: String) -> HBoxContainer:
 	var r := row([])
 	r.layout_direction = Control.LAYOUT_DIRECTION_LTR
@@ -364,9 +554,9 @@ func scr_edit() -> void:
 	var top := row([crest(ed, 62), field(c.n, func(s): put_ed("n", s), 18), field(c.s, func(s): put_ed("s", s), 6)])
 	top.get_child(2).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	top.get_child(2).custom_minimum_size.x = 96
-	for q in [["‹", 7], ["›", 1]]:
+	for q in [["‹", -1], ["›", 1]]:
 		var b := btn(q[0], func():
-			ed = (ed + q[1]) % 8
+			ed = posmod(ed + q[1], D.CLUBS.size())
 			go("edit"), false, 34)
 		b.custom_minimum_size = Vector2(54, 62)
 		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -397,7 +587,7 @@ func scr_edit() -> void:
 	gr.add_theme_constant_override("v_separation", 10)
 	for i in c.squad.size():
 		var p: Dictionary = c.squad[i]
-		gr.add_child(btn("%d  %s  (%s %d)" % [p.num, p.n, D.POSN[p.pos], Store.ovr(p)], func():
+		gr.add_child(btn("%s  %s  (%s %d)" % [num(p), p.n, D.POSN[p.pos], Store.ovr(p)], func():
 			edp = i
 			go("editp"), false, 20))
 	v.add_child(gr)
@@ -414,18 +604,18 @@ func put_p(k: String, x) -> void:
 func scr_editp() -> void:
 	var p: Dictionary = D.CLUBS[ed].squad[edp]
 	var v := panel(.56, "", 1)
-	var num := text(str(int(p.num)), 34, YEL, true)
-	num.custom_minimum_size.x = 64
+	var nl := text(num(p), 34, YEL, true)
+	nl.custom_minimum_size.x = 64
 	var nr := row([field(p.n, func(s): put_p("n", s))])
 	for q in [["−", -1], ["+", 1]]:
 		var b := btn(q[0], func():
-			var x := posmod(int(num.text) - 1 + q[1], 99) + 1
-			num.text = str(x)
+			var x := posmod(int(nl.text) - 1 + q[1], 99) + 1
+			nl.text = str(x)
 			put_p("num", x), false, 30)
 		b.custom_minimum_size = Vector2(60, 62)
 		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		nr.add_child(b)
-		if q[1] < 0: nr.add_child(num)
+		if q[1] < 0: nr.add_child(nl)
 	v.add_child(nr)
 	v.add_child(row([btn("رجوع للفريق", go.bind("edit"), true, 24), btn("اللي بعده", func():
 		edp = (edp + 1) % D.CLUBS[ed].squad.size()
@@ -477,12 +667,13 @@ func pick(title: String, info: String, f: Callable) -> void:
 	var v := panel(.7, title)
 	v.add_child(text(info, 22, Color("#b9c6c9")))
 	var g := GridContainer.new()
-	g.columns = 2
+	g.columns = 2 if D.CLUBS.size() < 10 else 4
+	g.add_theme_constant_override("h_separation", 10)
 	v.add_child(g)
-	for i in 8:
+	for i in D.CLUBS.size():
 		var b := btn("%s  %d" % [D.CLUBS[i].n, Store.rating(i)], func():
 			S.me = i
-			if S.op == i: S.op = (i + 1) % 8
+			if S.op == i: S.op = (i + 1) % D.CLUBS.size()
 			f.call()
 			go(scr))
 		b.icon = crests[i]
@@ -576,9 +767,10 @@ func start() -> void:
 	if Store.dist(K[2].c1, K[3].c1) < 90:
 		K[3].c1 = "#e85a9b"
 		K[3].so = "#e85a9b"
-	var of: String = D.FORMS.keys()[o % 4]
-	var m = Sim.new({"sides": [Store.side(u, S.form), Store.side(o, of)], "ai": [false, true], "q": [1.0, D.DIFF[S.set.diff].q], "minute": S.set.minute * 2 * spd(), "ko": kind == "cup"})
-	G = {"m": m, "kind": kind, "u": u, "o": o, "home": home, "K": K, "form": S.form, "mode": "play", "acc": 0.0, "chg": null, "toast": 0.0, "fa": m.frame(), "fb": m.frame(), "cut": true, "fx": 0.0, "rec": [], "k": 0, "rp": null, "clipped": false, "done": false, "ls": "", "pt": 0, "tries": 0, "cutaway": null, "shot": null, "it": 0.0, "slow": 0.0, "sc": {}, "rs": null, "quiet": 0.0}
+	var uf := Store.form_of(u)
+	var of := Store.form_of(o)
+	var m = Sim.new({"sides": [Store.side(u, uf), Store.side(o, of)], "ai": [false, true], "q": [1.0, D.DIFF[S.set.diff].q], "minute": S.set.minute * 2 * spd(), "ko": kind == "cup"})
+	G = {"m": m, "kind": kind, "u": u, "o": o, "home": home, "K": K, "form": uf, "mode": "play", "acc": 0.0, "chg": null, "toast": 0.0, "fa": m.frame(), "fb": m.frame(), "cut": true, "fx": 0.0, "rec": [], "k": 0, "rp": null, "clipped": false, "done": false, "ls": "", "pt": 0, "tries": 0, "cutaway": null, "shot": null, "it": 0.0, "slow": 0.0, "sc": {}, "rs": null, "quiet": 0.0, "sq": [], "lo": null, "nt": 3.0, "ais": 58.0}
 	looks()
 	var h = K[0] if home else K[1]
 	var aw = K[1] if home else K[0]
@@ -664,6 +856,11 @@ func make_hud() -> void:
 	ns.content_margin_right = 10
 	lab.name.add_theme_stylebox_override("normal", ns)
 	hud.add_child(lab.name)
+	lab.own = text("", 18, Color.WHITE, true)
+	var os: StyleBoxFlat = ns.duplicate()
+	os.bg_color = Color(.03, .07, .08, .78)
+	lab.own.add_theme_stylebox_override("normal", os)
+	hud.add_child(lab.own)
 	var corner := HBoxContainer.new()
 	corner.anchor_left = 1.0
 	corner.anchor_right = 1.0
@@ -724,22 +921,30 @@ func tip(s: String, sec := 2.0) -> void:
 	lab.tip.text = s
 	lab.tip.visible = s != ""
 	if G: G.toast = sec
-func nm(p) -> String: # اسم العيلة، ولو الاسم كلمة واحدة ناخده كله
+func nm(p) -> String: # اسم الشهرة، أو اسم العيلة
 	if not p: return ""
+	if p.has("sn"): return str(p.sn)
 	var a := str(p.n).strip_edges().split(" ", false)
 	return " ".join(a.slice(1)) if a.size() > 1 else str(p.n)
 
-# المعلق: سطر على الشاشة ونفسه بصوت الموبايل
+# المعلق: سطر على الشاشة وكليبات مسجّلة بصوت بشري
+func clips(a: Array, p) -> Array: return a.map(func(x): return "n:" + nm(p) if x == "P" else x)
 func say(k: String, p = null, pr := 1, sec := 1.8, team := -1) -> void:
 	if G.kind == "train": return
-	var m = G.m
 	var tt: int = p.t if p else (team if team >= 0 else 0)
-	var nn := [D.CLUBS[G.u].n, D.CLUBS[G.o].n]
-	var v := {"p": nm(p.p) if p else "", "t": nn[tt], "o": nn[1 - tt], "s": "%d %d" % [maxi(m.T[0].score, m.T[1].score), mini(m.T[0].score, m.T[1].score)]}
-	var s := Talk.line(k, v)
-	if s == "": return
-	if sec > 0: tip(s, sec)
-	snd.say(s, pr)
+	var s := Talk.line(k, {"p": nm(p.p) if p else "", "t": D.CLUBS[G.u if tt == 0 else G.o].n})
+	if sec > 0 and s[0] != "": tip(s[0], sec)
+	snd.say(clips(s[1], p.p if p else null), pr)
+func follow(dt: float) -> void: # ينطق اسم اللي معاه الكورة كل كام ثانية
+	var m = G.m
+	G.nt -= dt
+	var o = m.owner
+	if not o or o == G.lo or m.phase != "play": return
+	G.lo = o
+	if G.nt > 0 or snd.speaking(): return
+	G.nt = randf_range(2.2, 4.4)
+	var near: bool = o.x * m.T[o.t].dir > 26
+	say("gk" if o.role == "GK" and randf() < .4 else ("danger" if near and randf() < .6 else "name"), o, 0, 0.0)
 func is_home(tt: int) -> bool: return (tt == 0) == G.home
 func close_up(p, sec := 1.6) -> void: # لقطة قريبة والكورة واقفة
 	if p and not p.out and G.kind != "train" and G.mode == "play": G.cutaway = {"p": p, "t": sec, "T": sec}
@@ -833,7 +1038,8 @@ func events() -> void:
 				halftime("تعادل! هنلعب وقت إضافي" if e.k == "extra" else ("بين الشوطين" if m.half == 1 else "نص الوقت الإضافي"))
 			"full":
 				snd.whistle(3)
-				say("full", null, 3, 0.0)
+				var w := signi(m.T[0].score - m.T[1].score)
+				if G.kind != "train": snd.say(Talk.line("full")[1] + Talk.line("win" if w > 0 else ("lose" if w < 0 else "draw"))[1], 4)
 				fulltime()
 func scored(e: Dictionary) -> void:
 	var m = G.m
@@ -855,8 +1061,8 @@ func scored(e: Dictionary) -> void:
 	elif n == 2 and mine: key = "two"
 	snd.play("net")
 	snd.whistle()
-	var s := Talk.line(key, {"p": nm(e.p), "t": D.CLUBS[G.u if mine else G.o].n})
-	get_tree().create_timer(.45).timeout.connect(func(): if G: snd.say(s, 4))
+	var s := Talk.line(key)
+	get_tree().create_timer(.45).timeout.connect(func(): if G: snd.say(clips(s[1], e.p), 4))
 	snd.react("goal" if is_home(tm) else "ooh", 1.15, .75)
 	if not is_home(tm): snd.react("goal", .35, .6) # جمهور الضيف
 	snd.song = "chant1"
@@ -887,7 +1093,7 @@ func intro() -> void:
 	var q := []
 	for s in [0, 1]:
 		var c: int = [G.u, G.o][s]
-		q.append({"i": c, "n": D.CLUBS[c].n, "c": Color(G.K[s].c1), "r": Store.rating(c), "f": G.form if s == 0 else D.FORMS.keys()[c % 4], "xi": range(11).map(func(i): return [G.m.P[s * 11 + i].p.num, nm(G.m.P[s * 11 + i].p)])})
+		q.append({"i": c, "n": D.CLUBS[c].n, "c": Color(G.K[s].c1), "r": Store.rating(c), "f": G.form if s == 0 else Store.form_of(c), "xi": range(11).map(func(i): return [num(G.m.P[s * 11 + i].p), nm(G.m.P[s * 11 + i].p)])})
 	if not G.home: q.reverse()
 	G.q = q
 	var sub := "ماتش ودي"
@@ -1002,32 +1208,82 @@ func pause() -> void:
 		if G.kind == "league": st.lg_round([0, 3] if G.home else [3, 0])
 		elif G.kind == "cup": st.cup_round({"g": [0, 3] if G.home else [3, 0], "w": G.o, "t": "انسحاب"})
 		leave()))
-func subs(out := -1) -> void:
-	var v := panel(.7, "تبديلات")
-	var T = G.m.T[0]
-	v.add_child(text("فاضل %d. %s" % [5 - T.subs, "اختار اللي هيخرج" if out < 0 else "اختار اللي هينزل بدل " + nm(G.m.P[out].p)], 24, Color("#b9c6c9")))
-	var g := GridContainer.new()
-	g.columns = 2
-	v.add_child(g)
-	if out < 0:
-		for i in 11:
-			if not G.m.P[i].out: g.add_child(btn("%s  لياقة %d%%" % [nm(G.m.P[i].p), int(G.m.P[i].stam * 100)], subs.bind(i), false, 21))
-	else:
-		for j in T.bench.size(): g.add_child(btn("%s  %d" % [T.bench[j].n, Store.ovr(T.bench[j])], func():
-			G.m.sub(out, j)
-			looks()
-			subs(), false, 21))
-	v.add_child(btn("رجوع", func():
+func subs(out := -1) -> void: # نفس رسمة الملعب، والتبديل بينزل في أول وقفة
+	var m = G.m
+	var T = m.T[0]
+	var a := two("")
+	var bo = a[0]
+	var v: VBoxContainer = a[1]
+	var wait := {} # مكان اللاعب ← البديل المستني
+	for q in G.sq: wait[q.o.i] = q.n
+	bo.slots = range(11).map(func(i): return [m.P[i].role, m.P[i].bx, m.P[i].bz])
+	bo.kit = G.K[0]
+	bo.gk = G.K[2]
+	bo.men = range(11).map(func(i): return null if m.P[i].out else {"n": nm(wait[i] if wait.has(i) else m.P[i].p), "num": num(wait[i] if wait.has(i) else m.P[i].p), "sub": "1" if wait.has(i) else ""})
+	bo.sel = out
+	bo.picked.connect(func(i): subs(-1 if i == out else i))
+	var left: int = 5 - T.subs - G.sq.size()
+	v.add_child(text("التبديلات: فاضل %d" % left, 28, Color.WHITE, true))
+	if out >= 0:
+		var p = m.P[out]
+		v.add_child(para("%s%s  %s  لياقة %d%%" % [num(p.p) + "  " if num(p.p) != "" else "", p.p.n, role(p.p), int(p.stam * 100)], 23, YEL))
+		if wait.has(out):
+			v.add_child(btn("الغي التبديل", func():
+				G.sq = G.sq.filter(func(q): return q.o.i != out)
+				subs(), false, 22))
+	else: v.add_child(para("دوس على اللي هيخرج في الملعب، وبعدها على البديل." if G.sq.is_empty() else "هينزلوا في أول وقفة: " + "، ".join(G.sq.map(func(q): return "%s بدل %s" % [nm(q.n), nm(q.o.p)])), 21, Color.WHITE))
+	var lst := people(v)
+	for n in T.bench:
+		if G.sq.any(func(q): return q.n == n): continue
+		lst.add_child(man(n, func():
+			if out < 0 or left <= 0: return
+			if (m.P[out].role == "GK") != (n.pos == "GK"): return
+			G.sq = G.sq.filter(func(q): return q.o.i != out)
+			G.sq.append({"o": m.P[out], "n": n})
+			subs()))
+	v.add_child(btn("تمام", func():
 		if G.mode == "half": halftime(G.title)
 		else:
 			G.mode = "play"
 			pause(), true))
+func do_subs() -> void: # أول ما اللعب يقف: البديل ينزل باسمه ورقمه، والتحكم يروح له
+	var m = G.m
+	if G.kind == "train" or not (m.phase in ["restart", "dead"] or G.mode == "half"): return
+	var L: Array = G.sq.map(func(q): return [0, q.o, q.n])
+	G.sq = []
+	if m.clock >= G.ais and m.T[1].subs < 5: # الخصم بيغيّر التعبان
+		G.ais += 9.0
+		var t_ = null
+		for p in m.P:
+			if p.t == 1 and not p.out and p.role != "GK" and (t_ == null or p.stam < t_.stam): t_ = p
+		for n in m.T[1].bench:
+			if t_ and n.pos == t_.p.pos:
+				L.append([1, t_, n])
+				break
+	if L.is_empty(): return
+	var names := []
+	var last = null
+	for q in L:
+		var i: int = m.P.find(q[1])
+		var j: int = m.T[q[0]].bench.find(q[2])
+		if i < 0 or j < 0 or not m.sub(i, j, q[0]): continue
+		last = m.P[i]
+		names.append("%s بدل %s" % [nm(q[2]), nm(q[1].p)])
+	if not last: return
+	looks()
+	G.fb = m.frame()
+	G.fa = G.fb
+	G.rec.clear()
+	if G.mode == "play": close_up(last, 2.2)
+	say("sub", last, 2, 0.0)
+	show.put("sub", {"c": Color(G.K[last.t].c1), "i": G.u if last.t == 0 else G.o, "n": "%s  %s" % [num(last.p), nm(last.p)], "sub": "، ".join(names)}, 3.4)
 func halftime(s: String) -> void:
 	stop_play("half")
 	G.title = s
 	var v := panel(.62, s)
 	big(v)
 	v.add_child(btn("كمّل الماتش", func():
+		do_subs()
 		G.m.second()
 		G.cut = true
 		resume()
@@ -1191,6 +1447,7 @@ func _process(dt: float) -> void:
 			G.fa = G.fb
 			G.fb = m.frame()
 			if m.ev.size(): events()
+			if G and G.mode == "play" and m.phase in ["restart", "dead"] and (G.sq.size() or m.clock >= G.ais): do_subs()
 			G.k += 1
 			if G.k % 2 == 0:
 				G.rec.append(G.fb)
@@ -1211,6 +1468,7 @@ func _process(dt: float) -> void:
 					show.put("rep", {"c": Color(G.K[m.gTeam].c1)}))
 		if m.phase != "goal": G.clipped = false
 		pad.sit = m.sit()
+		follow(dt)
 		if G.toast > 0:
 			G.toast -= dt
 			if G.toast <= 0: tip("", 0)
@@ -1303,7 +1561,10 @@ func marks(v: PackedFloat32Array) -> void:
 	var m = G.m
 	var c = m.ctrl
 	lab.name.visible = false
-	if c and not c.out and m.phase != "goal" and G.mode == "play":
+	lab.own.visible = false
+	var ow = m.owner
+	if ow and ow != c and not ow.out and m.phase != "goal" and G.mode == "play" and not G.cutaway: tag(lab.own, at(v, ow) + Vector3(0, 2.15 * ow.p.look.h, 0), ow)
+	if c and not c.out and m.phase != "goal" and G.mode == "play" and not G.cutaway:
 		var p := at(v, c)
 		var h: float = c.p.look.h
 		view.mark("ring", p + Vector3(0, .03, 0), 1.0, YEL)
@@ -1322,10 +1583,15 @@ func marks(v: PackedFloat32Array) -> void:
 			for j in range(1, 6): view.mark("ring", b + Vector3(sin(a), 0, cos(a)) * j * 1.3, .38 - j * .035, Color("#ff7a1c"))
 		var q := p + Vector3(0, 2.4 * h, 0)
 		if not view.cam.is_position_behind(q) and not (m.phase == "restart" and G.toast > 0):
-			lab.name.text = "%d %s" % [c.p.num, nm(c.p)]
-			lab.name.visible = true
-			lab.name.position = view.cam.unproject_position(q) - hud.position - Vector2(lab.name.size.x * .5, lab.name.size.y)
+			tag(lab.name, q, c)
 	view.marks_end()
+func tag(l: Label, q: Vector3, p) -> void:
+	if view.cam.is_position_behind(q): return
+	l.text = ("%s  %s" % [num(p.p), nm(p.p)]).strip_edges()
+	l.reset_size()
+	l.visible = true
+	l.position = view.cam.unproject_position(q) - hud.position - Vector2(l.size.x * .5, l.size.y)
+	l.position.x = clampf(l.position.x, 4, maxf(4, hud.size.x - l.size.x - 4))
 func live_hud(on: bool) -> void: # الأزرار والرادار بيختفوا في الاحتفال والإعادة
 	pad.on = on and G.mode == "play"
 	lab.radar.visible = on and G.kind != "train"
@@ -1354,6 +1620,7 @@ func replay(dt: float) -> void: # ثلاث زوايا: جانبية، ورا ا�
 	view.marks_begin()
 	view.marks_end()
 	lab.name.visible = false
+	lab.own.visible = false
 	view.excite(.6)
 	snd.want = .5
 	draw_frame(f, dt * .5)
@@ -1387,7 +1654,7 @@ func hero(dt: float) -> void:
 	if not has_meta("hk") or get_meta("hk") != k:
 		set_meta("hk", k)
 		var mk := func(c: int, i: int, kt: String):
-			var p = D.CLUBS[c].squad[Store.auto_xi(c, "4-3-3")[i]]
+			var p = D.CLUBS[c].squad[Store.line(c).xi[i]]
 			return view.look(p, Store.kit(c, "g" if p.pos == "GK" else kt), BOOT[(int(p.id) * 7) % 6])
 		if scr == "pre":
 			var o := foe()

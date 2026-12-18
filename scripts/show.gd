@@ -77,6 +77,7 @@ func _draw() -> void:
 			"title": title(u, W, H, i)
 			"line": lineup(u, W, H, i)
 			"goal": goal(u, W, H, i)
+			"sub": sub(u, W, H, i)
 			"rep":
 				slab(Rect2(W * .5 - 62 * u, 22 * u, 124 * u, 30 * u), Color(it.c, .95))
 				tx(Vector2(W * .5, 37 * u), "إعادة", 17 * u, ink(it.c))
@@ -149,3 +150,13 @@ func goal(u: float, W: float, H: float, i: float) -> void:
 			tx(Vector2(x + w - 76 * u, y + 23 * u), it.n, 21 * u, Color.WHITE, 1)
 			tx(Vector2(x + w - 76 * u, y + 48 * u), it.sub, 13 * u, Color(1, 1, 1, .78), 1, false)
 			tx(Vector2(x + 52 * u, y + 33 * u), it.s, 27 * u, YEL)
+func sub(u: float, W: float, H: float, i: float) -> void:
+	var w := 330 * u
+	var x := W * .5 - w * .5
+	var y := H - 84 * u
+	slab(Rect2(x, y, w * i, 56 * u), Color(.02, .05, .06, .92))
+	slab(Rect2(x - 8 * u, y, 10 * u, 56 * u), it.c)
+	if i < .85: return
+	draw_texture_rect(M.crests[it.i], Rect2(x + w - 52 * u, y + 6 * u, 44 * u, 44 * u), false)
+	tx(Vector2(x + w - 64 * u, y + 19 * u), "تبديل:  " + it.n, 17 * u, YEL, 1)
+	tx(Vector2(x + w - 64 * u, y + 41 * u), it.sub, 12 * u, Color(1, 1, 1, .85), 1, false)

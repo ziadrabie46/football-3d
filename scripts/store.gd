@@ -1,10 +1,23 @@
 extends RefCounted
 # الحفظ والدوري والكأس والتشكيلة
 const D = preload("res://scripts/data.gd")
-const PATH := "user://save.json"
+var PATH := "user://save.json"
 const RN := ["ربع النهائي", "نصف النهائي", "النهائي"]
-var S := {"me": 0, "op": 3, "k1": "h", "k2": "h", "form": "4-3-3", "lg": null, "cup": null, "hon": [], "set": {"minute": 3, "spd": 1, "diff": 0, "time": 2, "cam": 1, "zoom": 1, "snd": 1, "rep": 1, "low": 0, "aP": 2, "lefty": 0, "pad": 1, "talk": 1}, "v": 2, "ed": {}}
+var S := {"me": 0, "op": 3, "k1": "h", "k2": "h", "form": "4-3-3", "lg": null, "cup": null, "hon": [], "set": {"minute": 3, "spd": 1, "diff": 0, "time": 2, "cam": 1, "zoom": 1, "snd": 1, "rep": 1, "low": 0, "aP": 2, "lefty": 0, "pad": 1, "talk": 1}, "v": 2, "ed": {}, "lu": {}}
+static func whole(x): # أرقام الجيسون بترجع كسور
+	if x is float and x == floorf(x): return int(x)
+	if x is Array: return x.map(func(i): return whole(i))
+	if x is Dictionary:
+		for k in x: x[k] = whole(x[k])
+	return x
 func load_all() -> void:
+	if FileAccess.file_exists("res://assets/clubs.json"):
+		var c = JSON.parse_string(FileAccess.get_file_as_string("res://assets/clubs.json"))
+		if c is Array and c.size() > 1:
+			D.CLUBS = whole(c)
+			PATH = "user://save_clubs.json"
+			S.op = 1
+			S.form = D.CLUBS[0].form
 	if not FileAccess.file_exists(PATH): return
 	var d = JSON.parse_string(FileAccess.get_file_as_string(PATH))
 	if d is Dictionary:
@@ -17,10 +30,12 @@ func load_all() -> void:
 			S.set.time = 2
 			S.set.cam = 1
 		S.v = 2
-	S.me = int(S.me) % 8
-	S.op = int(S.op) % 8
+	S.me = int(S.me) % D.CLUBS.size()
+	S.op = int(S.op) % D.CLUBS.size()
+	if not S.lu is Dictionary: S.lu = {}
 	if not D.FORMS.has(S.form): S.form = "4-3-3"
 	if not S.ed is Dictionary: S.ed = {}
+	lu = S.lu
 	for c in S.ed: ed_apply(int(c))
 func save() -> void:
 	var f := FileAccess.open(PATH, FileAccess.WRITE)
@@ -29,7 +44,7 @@ func save() -> void:
 # تعديلات الفرق: بنحفظ اللي اتغيّر بس، والأصل محفوظ علشان الرجوع
 static var orig := {}
 func ed_apply(c: int) -> void:
-	if c < 0 or c > 7: return
+	if c < 0 or c >= D.CLUBS.size(): return
 	if not orig.has(c): orig[c] = D.CLUBS[c].duplicate(true)
 	var q: Dictionary = orig[c].duplicate(true)
 	var e = S.ed.get(str(c))
@@ -45,6 +60,7 @@ func ed_apply(c: int) -> void:
 				if kk.begins_with("look."):
 					o = o.look
 					kk = kk.substr(5)
+				if kk == "n": o.erase("sn")
 				if o.has(kk): o[kk] = (float(x) if kk == "h" else int(x)) if not x is String else (x if x.strip_edges() != "" else o[kk])
 			elif k in ["n", "s"]: q[k] = x if str(x).strip_edges() != "" else q[k]
 			elif str(k).begins_with("h") and str(k).length() == 2:
@@ -69,7 +85,17 @@ static func ovr(p) -> int:
 		"MF": v = p.pas * .36 + p.ctl * .28 + p.pac * .12 + p.sta * .14 + p.sho * .1
 		_: v = p.sho * .42 + p.pac * .28 + p.ctl * .22 + p.pas * .08
 	return floori(v + .5)
-static func auto_xi(c: int, f: String) -> Array:
+# التشكيلة: اللي المستخدم حفظها، وبعدها تشكيلة آخر ماتش، وبعدها أحسن 11 حسب المركز
+static var lu := {}
+static func line(c: int) -> Dictionary: # {f, xi, be}
+	var k: Dictionary = D.CLUBS[c]
+	var q = lu.get(str(c))
+	if q is Dictionary and D.FORMS.has(q.f) and q.xi.size() == 11: return {"f": q.f, "xi": q.xi.map(func(i): return int(i)), "be": q.be.map(func(i): return int(i))}
+	if k.has("xi"): return {"f": k.form, "xi": k.xi.duplicate(), "be": k.be.duplicate()}
+	var f: String = D.FORMS.keys()[c % 4]
+	var x := pick_xi(c, f)
+	return {"f": f, "xi": x, "be": range(k.squad.size()).filter(func(i): return not x.has(i))}
+static func pick_xi(c: int, f: String, pref := []) -> Array:
 	var sq = D.CLUBS[c].squad
 	var xi := []
 	for s in D.FORMS[f]:
@@ -77,22 +103,33 @@ static func auto_xi(c: int, f: String) -> Array:
 		var bv := -1
 		for i in sq.size():
 			if xi.has(i): continue
-			var v := ovr(sq[i]) + (100 if sq[i].pos == s[0] else (40 if s[0] != "GK" and sq[i].pos != "GK" else 0))
+			var v := (100 if sq[i].pos == s[0] else (40 if s[0] != "GK" and sq[i].pos != "GK" else 0))
+			v += 400 - pref.find(i) if pref.has(i) else ovr(sq[i]) # نفس الـ11 وبنفس ترتيبهم
 			if v > bv:
 				bv = v
 				b = i
 		xi.append(b)
 	return xi
+static func auto_xi(c: int, f: String) -> Array:
+	var l := line(c)
+	return l.xi if l.f == f else pick_xi(c, f, l.xi)
+static func form_of(c: int) -> String: return line(c).f
 static func side(c: int, f: String) -> Dictionary:
 	var sq = D.CLUBS[c].squad
+	var l := line(c)
 	var xi := auto_xi(c, f)
 	var be := []
-	for i in sq.size():
-		if not xi.has(i): be.append(sq[i])
+	for i in l.be + l.xi:
+		if not xi.has(i) and not be.has(sq[i]): be.append(sq[i])
 	return {"xi": xi.map(func(i): return sq[i]), "bench": be, "slots": D.FORMS[f]}
+func keep_line(c: int, l) -> void:
+	if l == null: S.lu.erase(str(c))
+	else: S.lu[str(c)] = l
+	lu = S.lu
+	save()
 static func rating(c: int) -> int:
 	var t := 0
-	for i in auto_xi(c, "4-3-3"): t += ovr(D.CLUBS[c].squad[i])
+	for i in line(c).xi: t += ovr(D.CLUBS[c].squad[i])
 	return roundi(t / 11.0)
 static func kit(c: int, k: String) -> Dictionary:
 	var q = D.CLUBS[c][k]
@@ -121,8 +158,11 @@ static func sim_score(a: int, b: int) -> Array:
 	var sa: int = D.CLUBS[a].str
 	var sb: int = D.CLUBS[b].str
 	return [po.call(clampf(1.4 + (sa - sb) * .07, .25, 4)), po.call(clampf(1.15 + (sb - sa) * .07, .2, 4))]
-static func shuf() -> Array:
-	var a := [0, 1, 2, 3, 4, 5, 6, 7]
+func shuf() -> Array: # 8 أندية للبطولة، فريقك منهم دايمًا
+	var a := range(D.CLUBS.size()).filter(func(i): return i != int(S.me))
+	a.shuffle()
+	a = a.slice(0, 7)
+	a.append(int(S.me))
 	a.shuffle()
 	return a
 func new_league() -> void:
@@ -141,18 +181,20 @@ func lg_next():
 		if int(f[0]) == int(S.lg.me) or int(f[1]) == int(S.lg.me): return [int(f[0]), int(f[1])]
 	return null
 func table() -> Array:
-	var T := []
-	for i in 8: T.append({"i": i, "p": 0, "w": 0, "d": 0, "l": 0, "f": 0, "a": 0, "t": 0})
+	var M := {}
+	for x in S.lg.fx[0]:
+		for i in x: M[int(i)] = {"i": int(i), "p": 0, "w": 0, "d": 0, "l": 0, "f": 0, "a": 0, "t": 0}
 	for r in S.lg.res.size():
 		for k in 4:
-			var x: Dictionary = T[int(S.lg.fx[r][k][0])]
-			var y: Dictionary = T[int(S.lg.fx[r][k][1])]
+			var x: Dictionary = M[int(S.lg.fx[r][k][0])]
+			var y: Dictionary = M[int(S.lg.fx[r][k][1])]
 			var g := int(S.lg.res[r][k][0])
 			var h := int(S.lg.res[r][k][1])
 			x.p += 1; y.p += 1; x.f += g; x.a += h; y.f += h; y.a += g
 			if g > h: x.w += 1; x.t += 3; y.l += 1
 			elif g < h: y.w += 1; y.t += 3; x.l += 1
 			else: x.d += 1; y.d += 1; x.t += 1; y.t += 1
+	var T := M.values()
 	T.sort_custom(func(a, b): return a.t > b.t if a.t != b.t else ((a.f - a.a) > (b.f - b.a) if a.f - a.a != b.f - b.a else (a.f > b.f if a.f != b.f else a.i < b.i)))
 	return T
 func lg_round(score: Array) -> void:

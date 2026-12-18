@@ -630,7 +630,7 @@ func autoRestart():
 		lobTo(p, (b_.x + (d * 20)), (b_.z * 0.5), null)
 
 func vmax(p, spr):
-	return (((((3.45 + (p.pac * 0.0145)) * (1.42 if spr else 1)) * (1.14 if ((p.burst > 0) and spr) else 1)) * (0.8 if (p.close > 0) else 1)) * (0.86 + (0.14 * p.stam))) * ((0.985 + ((q(p.t) - 1) * 0.42)) if o.ai[p.t] else 1)
+	return (((((3.6 + (p.pac * 0.0155)) * (1.49 if spr else 1)) * (1.14 if ((p.burst > 0) and spr) else 1)) * (0.8 if (p.close > 0) else 1)) * (0.86 + (0.14 * p.stam))) * ((0.985 + ((q(p.t) - 1) * 0.42)) if o.ai[p.t] else 1)
 
 func go(p, x, z, spr, dt, full = null):
 	var dx = x - p.x
@@ -660,13 +660,13 @@ func acc(p, vx, vz, dt):
 		set_st(p, ST.PLANT, (signf(((vx * p.vz) - (vz * p.vx))) if signf(((vx * p.vz) - (vz * p.vx))) else 1))
 		p.tp = t if (owner == p) else -9
 	var pl = p.st == ST.PLANT
-	var A = (((11.5 if me else 9) * (2 if pl else (1.3 if ((cs < 0.6) or (want < sp0)) else (1.28 - (sp0 * 0.07))))) * (0.85 + (p.phy * 0.002))) * dt
+	var A = (((14.5 if me else 10) * (2 if pl else (1.3 if ((cs < 0.6) or (want < sp0)) else (1.28 - (sp0 * 0.07))))) * (0.85 + (p.phy * 0.002))) * dt
 	var k = (A / float(D)) if (D > A) else 1
 	p.vx += dx * k
 	p.vz += dz * k
 	var sp = Vector2(p.vx, p.vz).length()
 	if want > 0.3:
-		turn(p, atan2(((vx * 0.65) + (p.vx * 0.35)), ((vz * 0.65) + (p.vz * 0.35))), dt, (7.5 if pl else (11 - (sp * 0.85))))
+		turn(p, atan2(((vx * 0.65) + (p.vx * 0.35)), ((vz * 0.65) + (p.vz * 0.35))), dt, (8.5 if pl else ((12.8 if me else 11.0) - (sp * 0.8))))
 
 func stop(p, dt):
 	var v = Vector2(p.vx, p.vz).length()
@@ -686,6 +686,33 @@ func reach(p):
 			return [b_.x, b_.z, (i * 0.1)]
 	var b_1 = pred[(n - 1)] if pred[(n - 1)] else b
 	return [b_1.x, b_1.z, (3 + (Vector2((b_1.x - p.x), (b_1.z - p.z)).length() / float(v)))]
+
+func meet(p, dx, dz, m):
+	var best = null
+	var bs := -1e9
+	var v = vmax(p, inp.run) * (1.0 if m > 0.12 else 0.8)
+	var foe := 99.0
+	for q_ in P:
+		if q_.t != p.t and not q_.out: foe = minf(foe, Vector2(q_.x - p.x, q_.z - p.z).length())
+	var n = pred.size()
+	var t0 := -1.0
+	for i in int(n):
+		var b_ = pred[i]
+		var T_ = i * 0.1
+		if b_.y > 1.0: continue
+		if t0 >= 0.0 and T_ > t0 + (0.45 if m > 0.12 else 1.6): break
+		var ex = b_.x - p.x
+		var ez = b_.z - p.z
+		var D = Vector2(ex, ez).length()
+		if D > (v * maxf(T_ - 0.05, 0.0)) + 0.5: continue
+		if t0 < 0.0: t0 = T_
+		var sc = -(T_ * (1.1 if foe > 6.0 else 3.4))
+		if m > 0.12: sc += ((ex * dx) + (ez * dz)) * 1.2
+		else: sc -= D * 0.9
+		if sc > bs:
+			bs = sc
+			best = [b_.x, b_.z, T_]
+	return best if best else reach(p)
 
 func predict():
 	var b_ = dupl(b)
@@ -1725,7 +1752,7 @@ func userMove(p, dt):
 		return
 	p.hold = (p.hold + dt) if (o_ == p) else 0
 	if ((o_ != p) and (recv == p)) and (rT < 2.6):
-		var r = reach(p)
+		var r = meet(p, (i.x / float(m)) if st else 0, (i.z / float(m)) if st else 0, m)
 		var dx = r[0] - p.x
 		var dz = r[1] - p.z
 		var D = Vector2(dx, dz).length() if Vector2(dx, dz).length() else 1
@@ -1734,15 +1761,29 @@ func userMove(p, dt):
 		var s0 = in0
 		var nw = st if mine else (((Vector2(s0.x, s0.z).length() < 0.3) or (absf(wrapa((atan2(i.x, i.z) - atan2(s0.x, s0.z)))) > 0.8)) if (s0 if st else st) else (s0 if st else st))
 		if not (nw and ((c < -0.1) if mine else ((((m > 0.8) and (D > 2)) and (c < -0.4)) and (rT > 0.45)))):
-			if D < 0.5:
+			var bx = b_.x - p.x
+			var bz = b_.z - p.z
+			var near_ = Vector2(bx, bz).length()
+			# السرعة على قد المسافة والوقت، فبيوصل مع الكورة من غير فرملة
+			var need = D / maxf(r[2], 0.12)
+			var top = vmax(p, i.run or (r[2] < 0.35) or need > vmax(p, false))
+			var sp_ = minf(top, need * 1.06)
+			if st and near_ < 1.6 and D > 0.25: sp_ = maxf(sp_, minf(top, vmax(p, i.run) * 0.7 * m))
+			if D < 0.55 and not st:
 				stop(p, dt)
+			else:
+				var ux = dx / D
+				var uz = dz / D
 				if st:
-					turn(p, atan2(i.x, i.z), dt, 5)
-				else:
-					face(p, b_.x, b_.z, dt)
-				return
-			var lead = 0.3 if (st and (r[2] < 0.5)) else 0
-			return go(p, (r[0] + (((i.x / float(m)) * lead) if st else 0)), (r[1] + (((i.z / float(m)) * lead) if st else 0)), ((r[2] > 0.25) or (D > 2)), dt, ((D > 0.9) or (((r[2] < 0.6) and (Vector2(b_.vx, b_.vz).length() > 3)) and (D > 0.6))))
+					var k_ = clampf(1.0 - (near_ / 1.5), 0.0, 0.6) if D < 0.8 else 0.0
+					ux = lerpf(ux, i.x / float(m), k_)
+					uz = lerpf(uz, i.z / float(m), k_)
+					var l_ = maxf(0.2, Vector2(ux, uz).length())
+					ux /= l_
+					uz /= l_
+				acc(p, ux * sp_, uz * sp_, dt)
+			if near_ < 7.0 and p.sp < 3.2: turn(p, (atan2(i.x, i.z) if st and near_ < 2.0 else atan2(bx, bz)), dt, 7)
+			return
 	var foe = ((o_.t != p.t) if o_ else o_) if ((o_.t != p.t) if o_ else o_) else ((recv.t != p.t) if (recv if (not o_) else (not o_)) else (recv if (not o_) else (not o_)))
 	var sd = tac.side
 	if (((sd and (sd.p == p)) and (sd.t > t)) and foe) and (not st):
@@ -1898,7 +1939,7 @@ func firstTouch(p):
 	if m > 0.25:
 		dx = i.x / float(m)
 		dz = i.z / float(m)
-		v = maxf((sp * 0.95), (1.6 + (m * (4.4 if i.run else 2.6))))
+		v = maxf(sp * 1.06, (1.8 + (m * (5.4 if i.run else 3.3))))
 	var heavy = clampf(((((iv - 9) * 0.03) * (1.7 - (p.ctl / 100.0))) + ((blind * iv) * 0.016)), 0, 0.34)
 	var e = (gauss() * heavy) * 1.4
 	var c = cos(e)
@@ -1910,7 +1951,7 @@ func firstTouch(p):
 	b_.vz = ((((dz * c) + (dx * s)) * v) * (1 - heavy)) + ((oz * heavy) * 0.62)
 	b_.vy = minf(b_.vy, 0) * 0.15
 	b_.gc = 0
-	p.tc = (0.26 + (heavy * 0.3)) if (heavy > 0.3) else (0.24 if (m > 0.25) else 0.1)
+	p.tc = (0.24 + (heavy * 0.3)) if (heavy > 0.3) else (0.15 if (m > 0.25) else 0.08)
 	ft = {"p": p, "x": b_.vx, "z": b_.vz, "t": t, "heavy": heavy}
 	if (p.st == 0) or (p.st == ST.SHIELD):
 		set_st(p, ST.TRAP, p.kf)
@@ -2542,8 +2583,8 @@ func afterGoal():
 	setPiece("kickoff", (1 - gTeam), 0, 0)
 	exc = 0.5
 
-func sub(i, j):
-	var T_ = T[u]
+func sub(i, j, tm = -1):
+	var T_ = T[u if tm < 0 else tm]
 	var p = P[i]
 	if (((not T_) or (T_.subs >= 5)) or (not T_.bench[j])) or p.out:
 		return false

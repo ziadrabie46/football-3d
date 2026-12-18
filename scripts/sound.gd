@@ -10,8 +10,14 @@ var want := 0.0 # همهمة
 var sing := 0.0 # غنا
 var song := "chant1"
 var duck := 0.0
-var voice := ""
+var mic := AudioStreamPlayer.new()
+var vo := {} # فهرس كليبات المعلق
+var vb: PackedByteArray
+var voff := 0
+var vc := {}
+var line_: Array = []
 var said := 0
+var left := 0.0 # باقي من الكليب الشغال
 var said_p := 0
 func tone(sec: float, f: Callable) -> AudioStreamWAV:
 	var n := int(sec * RATE)
@@ -52,9 +58,13 @@ func _ready() -> void:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		pool.append(p)
-	if DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH):
-		for v in DisplayServer.tts_get_voices():
-			if str(v.language).begins_with("ar") and (voice == "" or str(v.language).contains("EG")): voice = v.id
+	add_child(mic)
+	vb = FileAccess.get_file_as_bytes("res://assets/voice.bin")
+	if vb.size() > 8:
+		var n := vb.decode_u32(0)
+		var d = JSON.parse_string(vb.slice(4, 4 + n).get_string_from_utf8())
+		if d is Dictionary: vo = d
+		voff = 4 + n
 func play(n: String, v := 1.0) -> void:
 	if not on or not lib.has(n): return
 	for p in pool:
@@ -70,22 +80,47 @@ func whistle(n := 1) -> void:
 func react(n: String, v := .9, quiet := .5) -> void: # رد فعل الجمهور فوق الهمهمة
 	play(n, v)
 	duck = maxf(duck, quiet)
-func say(s: String, p := 1) -> void: # صوت المعلق من الموبايل نفسه
-	if not on or not talk or voice == "": return
+func has(id: String) -> bool: return vo.has(id)
+func say(ids: Array, p := 1) -> void: # المعلق: كليبات مسجّلة بتتسمع ورا بعض
+	if not on or not talk or vo.is_empty(): return
+	var q := ids.filter(func(i): return vo.has(i))
+	if q.is_empty(): return
 	var now := Time.get_ticks_msec()
-	if DisplayServer.tts_is_speaking():
+	if speaking():
 		if p <= said_p: return
-		DisplayServer.tts_stop()
-	elif p < 2 and now - said < 3500: return
-	said = now
+	elif p < 1 and now - said < 2600: return
+	elif p == 1 and now - said < 900: return
 	said_p = p
-	DisplayServer.tts_speak(s, voice, 85, 1.15 if p > 2 else 1.0, 1.15 if p > 1 else 1.05, 0, true)
+	line_ = q
+	next_clip()
+func speaking() -> bool: return left > 0 or line_.size() > 0
+func next_clip() -> void:
+	if line_.is_empty(): return
+	var id: String = line_.pop_front()
+	var h = vo[id]
+	if not vc.has(id):
+		var w := AudioStreamWAV.new()
+		w.format = AudioStreamWAV.FORMAT_QOA
+		w.mix_rate = int(h[2])
+		w.data = vb.slice(voff + int(h[0]), voff + int(h[0]) + int(h[1]))
+		vc[id] = w
+	mic.stream = vc[id]
+	mic.volume_db = 3.0
+	mic.play()
+	left = vc[id].get_length() + .02
+	said = Time.get_ticks_msec()
 func hush() -> void:
-	if voice != "": DisplayServer.tts_stop()
+	line_.clear()
+	left = 0.0
+	mic.stop()
 func _process(dt: float) -> void:
+	if left > 0: # بالوقت مش بإشارة الانتهاء، علشان المتصفح
+		left -= dt
+		if left <= 0: next_clip()
 	duck = move_toward(duck, 0.0, dt * .22)
+	var low := .5 if speaking() else 1.0 # الجمهور يوطّي لما المعلق يتكلم
 	for k in lay:
-		var v := (want if k == "crowd" else (sing if k == song else 0.0)) * (1.0 - duck) if on else 0.0
+		var v := (want if k == "crowd" else (sing if k == song else 0.0)) * (1.0 - duck) * low if on else 0.0
 		var p: AudioStreamPlayer = lay[k]
 		if v > .01 and not p.playing: p.play()
 		p.volume_db = lerpf(p.volume_db, linear_to_db(maxf(.001, v)), 1.0 - exp(-dt * (3.0 if k == "crowd" else 1.1)))
