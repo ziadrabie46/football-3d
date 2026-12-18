@@ -1,5 +1,5 @@
 name: Live server check
-on: { workflow_dispatch: {} }
+on: { workflow_dispatch: { inputs: { t: { default: live } } } }
 permissions: { contents: read }
 jobs:
   check:
@@ -8,4 +8,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: npm install --omit=dev --no-audit --no-fund
-      - run: node tools/live.mjs
+      - run: node tools/${{ inputs.t }}.mjs

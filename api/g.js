@@ -5,6 +5,7 @@ import { WebSocketServer } from 'ws';
 
 const FILE = 'db.json', DAY = 864e5, MAXU = 1500;
 const now = () => Date.now();
+const INST = randomBytes(3).toString('hex'); // رقم نسخة السيرفر
 
 // ---------- التخزين: ملف واحد خاص، وكل الكتابات اللي في نفس اللحظة بتتجمع في كتابة واحدة
 const hasBlob = !!(process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN);
@@ -226,7 +227,7 @@ wss.on('connection', w => {
         const D = await pull(), k = who(D, b.tk), u = D.users[k];
         w.k = k; w.n = u.n; w.rp = u.rp; w.ds = DS(b.ds);
         if (JSON.stringify(b.sq || {}).length > 2e4) throw err('size');
-        w.sq = clean(b.sq); return tx(w, { a: 'in', n: u.n });
+        w.sq = clean(b.sq); return tx(w, { a: 'in', n: u.n, inst: INST });
       }
       if (!w.n) return tx(w, { a: 'e', e: 'auth' });
       const R = w.R;
