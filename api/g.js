@@ -3,31 +3,51 @@ import http from 'node:http';
 import { scryptSync, randomBytes, timingSafeEqual, createHmac, randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 
-const FILE = 'db.json', DAY = 864e5, MAXU = 1500;
+const KEEP = 150, DAY = 864e5, MAXU = 1500;
 const now = () => Date.now();
 const INST = randomBytes(3).toString('hex'); // رقم نسخة السيرفر
 
-// ---------- التخزين: ملف واحد خاص، وكل الكتابات اللي في نفس اللحظة بتتجمع في كتابة واحدة
-const hasBlob = !!(process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN);
-let db = null, etag = null, at = 0, jobs = [], busy = false;
+// ---------- التخزين: كل حفظة ملف جديد برقم بعد اللي قبله، والملف مبيتكتبش فوقه أبدًا.
+// لو نسختين من السيرفر كتبوا سوا، واحدة بس بتاخد الرقم، والتانية بتقرا الجديد وتعيد.
+const FAKE = process.env.FAKE_DIR; // للاختبار المحلي
+const hasBlob = !!(FAKE || process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN);
+const nm = n => `db/${String(n).padStart(9, '0')}.json`;
+let db = null, seq = 0, at = 0, full = 0, jobs = [], busy = false;
 const fresh = () => ({ v: 1, sec: randomBytes(32).toString('hex'), users: {}, lg: {} });
-async function pull(force) {
-  if (db && (!hasBlob || (!force && now() - at < 2e4))) return db;
+const B = FAKE ? {
+  async read(f) { const fs = await import('node:fs/promises'); try { return JSON.parse(await fs.readFile(FAKE + '/' + f.replace('/', '_'), 'utf8')); } catch { return null; } },
+  async make(f, t) { const fs = await import('node:fs/promises'); try { await fs.writeFile(FAKE + '/' + f.replace('/', '_'), t, { flag: 'wx' }); return true; } catch { return false; } },
+  async all() { const fs = await import('node:fs/promises'); return (await fs.readdir(FAKE)).filter(x => x.startsWith('db_')).map(x => +x.slice(3, 12)); },
+  async drop(f) { const fs = await import('node:fs/promises'); await fs.rm(FAKE + '/' + f.replace('/', '_'), { force: true }); },
+} : {
+  async read(f) { const { get } = await import('@vercel/blob'); const r = await get(f, { access: 'private', useCache: false }); return r && r.stream ? JSON.parse(await new Response(r.stream).text()) : null; },
+  async make(f, t) {
+    const { put } = await import('@vercel/blob');
+    try { await put(f, t, { access: 'private', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: false }); return true; }
+    catch (e) { if (/exist|precondition/i.test(e?.message || '')) return false; throw e; }
+  },
+  async all() { const { list } = await import('@vercel/blob'); const o = []; let c; do { const r = await list({ prefix: 'db/', limit: 1000, cursor: c }); o.push(...r.blobs.map(b => +b.pathname.slice(3, 12))); c = r.cursor; } while (c); return o; },
+  async drop(f) { const { del } = await import('@vercel/blob'); await del(f); },
+};
+let pulling = null;
+function pull(force) { if (db && (!hasBlob || (!force && now() - at < 15e3))) return Promise.resolve(db); return (pulling ||= pull_().finally(() => pulling = null)); }
+async function pull_() {
   if (!hasBlob) return (db = fresh());
-  const { get } = await import('@vercel/blob');
-  const r = await get(FILE, { access: 'private', useCache: false, ...(db && etag ? { ifNoneMatch: etag } : {}) });
-  at = now();
-  if (r && r.statusCode === 304) return db;
-  if (!r) { db = fresh(); etag = null; return db; }
-  db = JSON.parse(await new Response(r.stream).text());
-  etag = r.blob.etag;
-  return db;
+  if (!db || now() - full > 18e5) {
+    const l = (await B.all()).filter(Number.isFinite), n = l.length ? Math.max(...l) : 0;
+    if (!n) { if (!db) { db = fresh(); seq = 0; } }
+    else if (!db || n !== seq) { const d = await B.read(nm(n)); if (!d) throw new Error('read ' + n); db = d; seq = n; }
+    full = at = now(); return db;
+  }
+  for (;;) { const d = await B.read(nm(seq + 1)); if (!d) break; db = d; seq++; }
+  at = now(); return db;
 }
-async function push() {
-  if (!hasBlob) return;
-  const { put } = await import('@vercel/blob');
-  const r = await put(FILE, JSON.stringify(db), { access: 'private', contentType: 'application/json', addRandomSuffix: false, ...(etag ? { allowOverwrite: true, ifMatch: etag } : {}) });
-  etag = r.etag; at = now();
+async function push(t) {
+  if (!hasBlob) return true;
+  if (!await B.make(nm(seq + 1), t)) return false;
+  seq++; at = now();
+  if (seq > KEEP) B.drop(nm(seq - KEEP)).catch(() => {});
+  return true;
 }
 function mut(fn) { return new Promise((ok, no) => { jobs.push({ fn, ok, no }); drain(); }); }
 async function drain() {
@@ -38,14 +58,14 @@ async function drain() {
     for (let i = 0; ; i++) {
       try {
         await pull(i > 0);
-        const out = j.map(x => { try { return [1, x.fn(db)]; } catch (e) { return [0, e]; } });
-        if (out.some(o => o[0])) await push();
+        const next = structuredClone(db); // بنعدّل نسخة، وبنعتمدها بس لو اتكتبت
+        const out = j.map(x => { try { return [1, x.fn(next)]; } catch (e) { return [0, e]; } });
+        if (out.some(o => o[0])) { const s0 = seq; if (!await push(JSON.stringify(next))) { if (i >= 9) throw new Error('busy ' + s0); await new Promise(r => setTimeout(r, 120 * (i + 1) + randomInt(150))); continue; } db = next; }
         out.forEach((o, k) => o[0] ? j[k].ok(o[1]) : j[k].no(o[1]));
         break;
       } catch (e) {
-        db = null; etag = null; // حد تاني كتب قبلنا: نقرا من جديد ونعيد
-        if (i >= 4) { console.error('save', e?.name, e?.message); j.forEach(x => x.no(err('save'))); break; }
-        await new Promise(r => setTimeout(r, 80 * (i + 1) + randomInt(80)));
+        if (i >= 9) { console.error('save', e?.name, e?.message); j.forEach(x => x.no(err('save'))); break; }
+        await new Promise(r => setTimeout(r, 200 * (i + 1)));
       }
     }
   }
@@ -67,6 +87,7 @@ function who(D, t) {
   if (x < now() || !D.users[k]) throw err('auth');
   return k;
 }
+async function auth(t) { let D = await pull(); try { return [D, who(D, t)]; } catch { D = await pull(true); return [D, who(D, t)]; } } // ممكن الحساب لسه معمول على نسخة تانية
 const tries = new Map();
 function gate(k, max, ms) { const l = (tries.get(k) || []).filter(t => now() - t < ms); if (l.length >= max) throw err('slow'); l.push(now()); tries.set(k, l); if (tries.size > 5000) tries.clear(); }
 // تنضيف أي بيانات جاية من اللاعب
@@ -111,20 +132,20 @@ const API = {
   },
   async in(b, ip) {
     gate('i' + ip, 30, 6e5); gate('u' + key(b.u), 10, 6e5);
-    const D = await pull(), k = key(b.u), u = D.users[k];
+    const k = key(b.u); let D = await pull(); if (!D.users[k]) D = await pull(true); const u = D.users[k];
     const h = hash(b.p || '', u ? u.s1 : 'x');
     if (!u || !same(h, u.h)) throw err('bad');
     return { tk: token(D, k), me: me(u, DS(b.ds)) };
   },
   async del(b, ip) { // صاحب الحساب بيمسحه بالباسورد
     gate('x' + ip, 10, 6e5);
-    const D = await pull(), k = who(D, b.tk);
+    const [D, k] = await auth(b.tk);
     if (!same(hash(b.p || '', D.users[k].s1), D.users[k].h)) throw err('bad');
     return mut(D => { delete D.users[k]; for (const i in D.lg) { const L = D.lg[i]; if (L.m.length === 1 && L.m[0] === k) delete D.lg[i]; } return { ok: 1 }; });
   },
-  async get(b) { const D = await pull(), k = who(D, b.tk); return { me: me(D.users[k], DS(b.ds)) }; },
+  async get(b) { const [D, k] = await auth(b.tk); return { me: me(D.users[k], DS(b.ds)) }; },
   async save(b) {
-    const D0 = await pull(), k = who(D0, b.tk), ds = DS(b.ds); gate('s' + k, 40, 6e5);
+    const [, k] = await auth(b.tk), ds = DS(b.ds); gate('s' + k, 40, 6e5);
     if (JSON.stringify(b.prof || {}).length > 4e4 || JSON.stringify(b.sq || {}).length > 2e4) throw err('size');
     const P = clean(b.prof), Q = clean(b.sq);
     return mut(D => {
@@ -138,20 +159,20 @@ const API = {
     });
   },
   async rivals(b) {
-    const D = await pull(), k = who(D, b.tk), ds = DS(b.ds);
+    const [D, k] = await auth(b.tk), ds = DS(b.ds);
     const l = Object.entries(D.users).filter(([n, u]) => n !== k && u.s?.[ds]).sort(() => Math.random() - .5).slice(0, Math.min(7, b.n | 0 || 7));
     return { l: l.map(([, u]) => pub(u, ds)) };
   },
   async top(b) {
-    const D = await pull(), k = who(D, b.tk), l = Object.entries(D.users).sort((a, c) => c[1].rp - a[1].rp);
+    const [D, k] = await auth(b.tk), l = Object.entries(D.users).sort((a, c) => c[1].rp - a[1].rp);
     return { l: l.slice(0, 30).map(([, u]) => ({ n: u.n, rp: u.rp, w: u.w, d: u.d, l: u.l })), i: l.findIndex(x => x[0] === k) + 1, t: l.length };
   },
   async rank(b) { // تنافسي ضد فريق لاعب تاني والكمبيوتر بيلعب بيه: نقط أقل
-    const k = who(await pull(), b.tk); gate('k' + k, 1, 12e4);
+    const [, k] = await auth(b.tk); gate('k' + k, 1, 12e4);
     return mut(D => { const g = score(D.users[k], Math.sign(+b.r || 0), false); return { g, me: me(D.users[k], DS(b.ds)) }; });
   },
   async lgj(b) {
-    const k = who(await pull(), b.tk), ds = DS(b.ds); gate('l' + k, 10, 36e5);
+    const [, k] = await auth(b.tk), ds = DS(b.ds); gate('l' + k, 10, 36e5);
     return mut(D => {
       for (const i in D.lg) if (D.lg[i].ct + 9 * DAY < now()) delete D.lg[i];
       let L;
@@ -162,9 +183,9 @@ const API = {
       return { l: seat(D, L), i: L.m.indexOf(k) };
     });
   },
-  async lgg(b) { const D = await pull(), k = who(D, b.tk), L = D.lg[b.id]; if (!L || !L.m.includes(k)) throw err('code'); return { l: seat(D, L), i: L.m.indexOf(k) }; },
+  async lgg(b) { const [D, k] = await auth(b.tk), L = D.lg[b.id]; if (!L || !L.m.includes(k)) throw err('code'); return { l: seat(D, L), i: L.m.indexOf(k) }; },
   async lgr(b) {
-    const k = who(await pull(), b.tk);
+    const [, k] = await auth(b.tk);
     return mut(D => {
       const L = D.lg[b.id], i = L ? L.m.indexOf(k) : -1, v = b.vs | 0;
       if (i < 0 || v < 0 || v > 7 || v === i) throw err('code');
@@ -231,7 +252,7 @@ wss.on('connection', w => {
     let b; try { b = JSON.parse(d); } catch { return; }
     try {
       if (b.a === 'auth') {
-        const D = await pull(), k = who(D, b.tk), u = D.users[k];
+        const [D, k] = await auth(b.tk), u = D.users[k];
         w.k = k; w.n = u.n; w.rp = u.rp; w.ds = DS(b.ds);
         if (JSON.stringify(b.sq || {}).length > 2e4) throw err('size');
         w.sq = clean(b.sq); return tx(w, { a: 'in', n: u.n, inst: INST });

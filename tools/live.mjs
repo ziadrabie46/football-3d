@@ -6,15 +6,15 @@ const C=tk=>new Promise((ok,no)=>{const w=new WebSocket(U.replace('http','ws'));
 const p='chk'+Math.random(),A=[];
 try{
  for(let i=0;i<4;i++){const r=await P({a:'reg',u:'chk'+Math.random().toString(36).slice(2,9),p});ck('reg',r.tk,(r.e||'')+r.ms+'ms');A.push(r)}
- let W=await Promise.all(A.map(a=>C(a.tk)));
- W[0].s({a:'mk',type:2});const r=await W[0].get('room');for(const i of [1,2,3]){W[i].s({a:'jn',code:r.code});const e=await Promise.race([W[i].get('room'),W[i].get('e')]);ck('join',e.a==='room',e.e||'')}
+ let W=[];for(const a of A){W.push(await C(a.tk));await sleep(.7)}
+ W[0].s({a:'mk',type:2});const r=await W[0].get('room');for(const i of [1,2,3]){let e;for(let k=0;k<8;k++){W[i].s({a:'jn',code:r.code});e=await Promise.race([W[i].get('room'),W[i].get('e')]);if(e.a==='room')break;W[i].close();await sleep(1.5);W[i]=await C(A[i].tk)}ck('join',e.a==='room',e.e||'')}
  const g=await Promise.all(W.map(w=>w.get('go')));ck('2v2 start',g.every(x=>x.a==='go'));
  W[0].s({a:'end',sc:[1,0]});W[2].s({a:'end',sc:[0,1]});W[1].s({a:'end',sc:[0,3]});W[3].s({a:'end',sc:[3,0]});ck('team',(await W[3].get('team')).sc.join()==='3,1');W.forEach(w=>w.close());
  let x=await C(A[0].tk),y=await C(A[1].tk);x.s({a:'q'});await x.get('wait');y.s({a:'q'});const go=await y.get('go');await x.get('go');ck('ranked pair',go.rank);
  let t=Date.now();for(let k=0;k<20;k++){x.send(Buffer.alloc(700));await y.get('bin');y.s({a:'d',d:{k:1}});await x.get('d')}ck('live',true,'round trip '+(Date.now()-t)/20+'ms');
  const t0=Date.now();let n=0,rn=[0,0],S=[x,y];const iv=setInterval(()=>{if(S[0].readyState===1){S[0].send(Buffer.alloc(700));n++}},50);
- while(Date.now()-t0<+(process.env.LONG||330)*1000){await sleep(1);for(const i of [0,1])if((Date.now()-S[i].t)/1000>235){for(let k=0;k<15;k++){const z=await C(A[i].tk);z.s({a:'re',code:go.code});const e=await Promise.race([z.get('back'),z.get('lost')]);if(e.a==='back'){S[i]=z;rn[i]=k+1;break}z.close();await sleep(3)}}}
+ while(Date.now()-t0<+(process.env.LONG||330)*1000){await sleep(1);for(const i of [0,1])if((Date.now()-S[i].t)/1000>235){for(let k=0;k<15;k++){const z=await C(A[i].tk);z.s({a:'re',code:go.code,tic:go.tic,soft:k<12});const e=await Promise.race([z.get('back'),z.get('lost')]);if(e.a==='back'){S[i]=z;rn[i]=k+1;break}z.close();await sleep(3)}}}
  clearInterval(iv);await sleep(1);const got=[S[1].q,y===S[1]?[]:y.q].flat().filter(m=>m.a==='bin').length;ck('long match',got>n*.97,`sent ${n} got ${got} renew tries ${rn}`);
  S[0].s({a:'end',sc:[2,0]});S[1].s({a:'end',sc:[0,2]});const q=await S[0].get('res');ck('ranked points',q.g===25);S.forEach(w=>w.close());
 }catch(e){ck('stopped',false,e.message)}
-for(const a of A)if(a.tk)ck('cleanup',(await P({a:'del',tk:a.tk,p})).ok); process.exit(bad?1:0);
+for(const a of A)if(a.tk){const d=await P({a:'del',tk:a.tk,p});ck('cleanup',d.ok,d.e||'')} process.exit(bad?1:0);

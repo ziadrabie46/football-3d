@@ -50,7 +50,7 @@ func ask(d: Dictionary) -> void: # ابعت طلب، ولو مفيش اتصال 
 	info = ""
 	req = d
 	tr = 0
-	rh = randf_range(8, 13)
+	rh = randf_range(3, 5)
 	if ws and ok:
 		tell(ws, d)
 		return
