@@ -51,6 +51,7 @@ func player(m: Dictionary, live: bool, x: float, z: float, a: float, lk: Diction
 	var fz := cos(a)
 	var bd := Vector2(BP.x - x, BP.z - z).length()
 	pose(st, T, ph, sp, ex, t, 1.0 - ss(9, 20, bd) if live else 0.0)
+	if st >= 21 or (st == 5 and ex >= 3): extra(st, T, ex, t)
 	feet(m, x, z, a, ph, sp, dt)
 	if J.ik > .01 and st != 4:
 		var af: float = m.ax * fx + m.az * fz
@@ -556,6 +557,60 @@ func pose(st, T, ph, sp, ex, t, near):
 																		J.eR = -1.1
 																		J.eL = J.eR
 																		J.hd = lerpf(-0.2, 0.3, n)
+
+func extra(st: int, T: float, ex: float, t: float) -> void: # إشارات الحكم والاحتفالات الزيادة
+	var k := ss(0.0, .22, T)
+	if st == 5 and ex >= 3:
+		J.look = 0
+		J.hd = 0.0
+		if ex == 3: # زحلقة على الركب
+			k = ss(0.0, .28, T) * (1.0 - ss(2.3, 2.7, T))
+			J.ik = 1.0 - k
+			J.low = .47 * k
+			J.hop = 0.0
+			J.px = lerpf(J.px, -.28, k)
+			J.hL = -.1 * k; J.hR = -.1 * k
+			J.kL = 1.62 * k; J.kR = 1.62 * k
+			J.zL = .12; J.zR = .12
+			J.fpL = 1.5; J.fpR = 1.5
+			J.aL = lerpf(J.aL, -.5, k); J.aR = lerpf(J.aR, -.5, k)
+			J.oL = lerpf(.2, 1.35, k); J.oR = lerpf(.2, 1.35, k)
+			J.eL = -.1; J.eR = -.1
+			J.hd = -.3 * k
+		elif ex == 4: # رقصة
+			var b := sin(T * 7.5)
+			J.tw = b * .42 * k
+			J.roll = b * .13 * k
+			J.low = (.07 + .05 * absf(cos(T * 7.5))) * k
+			J.wid = .17
+			J.aL = lerpf(J.aL, -1.5 + b * .75, k); J.aR = lerpf(J.aR, -1.5 - b * .75, k)
+			J.oL = .35; J.oR = .35
+			J.eL = -1.55; J.eR = -1.55
+			foot(0 if b > 0 else 1, absf(b) * k, .04, (.17 if b > 0 else -.17), .13, .15)
+		else: # انحناءة للجمهور
+			var b := sin(clampf((T - .25) / 1.5, 0.0, 1.0) * PI)
+			J.px = .95 * b
+			J.hd = .15 * b
+			J.low = .03 * b
+			J.wid = .07
+			J.aR = lerpf(J.aR, -.75, k); J.oR = -.25; J.eR = -1.75
+			J.aL = lerpf(J.aL, .25, k); J.oL = lerpf(.2, .95, k); J.eL = -.15
+	elif st == 21: # اتجاه الضربة
+		J.aR = lerpf(J.aR, -1.57, k); J.oR = .05; J.eR = lerpf(J.eR, -.03, k)
+	elif st == 22: # العب
+		J.aL = lerpf(J.aL, -1.25 - .25 * sin(T * 5.0), k); J.aR = lerpf(J.aR, -1.25 - .25 * sin(T * 5.0), k)
+		J.oL = .22; J.oR = .22
+		J.eL = -.12; J.eR = -.12
+	elif st == 23: # الكارت
+		k = ss(.25, .6, T)
+		J.aR = lerpf(J.aR, -2.95, k); J.oR = .08; J.eR = lerpf(J.eR, -.06, k)
+	elif st == 24: # الصفارة
+		J.aR = lerpf(J.aR, -1.0, k); J.oR = -.12; J.eR = lerpf(J.eR, -2.15, k)
+	elif st == 25: # نقطة الجزاء
+		J.aR = lerpf(J.aR, -.95, k); J.oR = .05; J.eR = lerpf(J.eR, -.03, k)
+		J.px = lerpf(J.px, .12, k)
+	elif st == 31: # راية التسلل
+		J.aR = lerpf(J.aR, -3.05, k); J.oR = .05; J.eR = lerpf(J.eR, -.03, k)
 
 func feet(m, x, z, a, ph, sp, dt):
 	var g = Sim.gait(sp)

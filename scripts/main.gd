@@ -8,6 +8,11 @@ const Store = preload("res://scripts/store.gd")
 const D = preload("res://scripts/data.gd")
 const Talk = preload("res://scripts/talk.gd")
 const Show = preload("res://scripts/show.gd")
+const Fk = preload("res://scripts/fk.gd")
+const Gp = preload("res://scripts/gp.gd")
+const Modes = preload("res://scripts/modes.gd")
+const JOYS := {"up": 3, "left": 0, "right": 4, "down": 5}
+const STY := {0: "متوازن", 1: "هجوم", 2: "ضغط عالي", -1: "دفاع"}
 const Board = preload("res://scripts/board.gd")
 const MON := ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"]
 const BOOT := [["#17181a", "#f2f2f2"], ["#ff4a26", "#ffffff"], ["#f3f3ee", "#111111"], ["#1a6ed8", "#f6e04a"], ["#b9f227", "#15251a"], ["#e8b83a", "#ffffff"]]
@@ -47,6 +52,15 @@ var lsel := -1 # رقم اللاعب المختار في قايمة النادي
 var ltab := "be"
 var lnote := ""
 var pickw := "me"
+var fk: Control
+var gp: Node
+var modes = Modes.new()
+var chal := 0
+var jt := {} # بداية سحبة الاحتفال
+var fkc = null # كاميرا الضربة الثابتة
+var fps := [0.0, 0]
+var res := 1.0
+var focbox := ReferenceRect.new()
 
 func _ready() -> void:
 	st.load_all()
@@ -93,6 +107,21 @@ func _ready() -> void:
 	pad.released.connect(on_up)
 	pad.dropped.connect(func(k): if G and G.chg and G.chg.k == k: G.chg = null)
 	make_hud()
+	fk = Fk.new()
+	fk.M = self
+	hud.add_child(fk)
+	fk.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fk.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gp = Gp.new()
+	gp.M = self
+	add_child(gp)
+	modes.M = self
+	focbox.editor_only = false
+	focbox.border_color = Color.WHITE
+	focbox.border_width = 4.0
+	focbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	focbox.visible = false
+	ui.add_child(focbox)
 	get_viewport().size_changed.connect(safe)
 	safe()
 	apply()
@@ -215,6 +244,12 @@ func panel(w: float, title := "", side := 0) -> VBoxContainer: # side: 0 وسط�
 # ---------- الشاشات ----------
 func go(s: String) -> void:
 	scr = s
+	focbox.visible = false
+	if s in ["home", "chal"]: modes.leave()
+	fkc = null
+	snd.rain = false
+	view.set_place(S.set.place, false)
+	view.set_time(S.set.time)
 	hud.visible = false
 	show.clear()
 	view.calm()
@@ -227,15 +262,16 @@ func go(s: String) -> void:
 	var ok := Store.kit(S.op, "h")
 	view.set_crowd(k.c1, k.c2, ok.c1, ok.c2)
 	view.recs.clear()
-	call("scr_" + s)
+	if s in ["car", "carm", "cart", "chal"]: modes.call("scr_" + s)
+	else: call("scr_" + s)
 func scr_home() -> void:
 	var v := panel(.42, "", 1)
-	root.get_child(0).anchor_top = .07
-	root.get_child(0).anchor_bottom = .86
+	root.get_child(0).anchor_top = .03
+	root.get_child(0).anchor_bottom = .97
 	var p := btn("العب", func():
 		kind = "quick"
 		start(), true, 52)
-	p.custom_minimum_size.y = 120
+	p.custom_minimum_size.y = 100
 	v.add_child(p)
 	v.add_child(text("%s ضد %s" % [D.CLUBS[S.me].n, D.CLUBS[S.op].n], 24, Color("#b9c6c9")))
 	v.add_child(row([btn("اختار الفرق", func():
@@ -243,6 +279,7 @@ func scr_home() -> void:
 		go("pre"), false, 30), btn("التشكيلة", func():
 		kind = "quick"
 		open_line(S.me), false, 30)]))
+	v.add_child(row([btn("المدرب", go.bind("car"), false, 30), btn("تحديات اليوم", go.bind("chal"), false, 30)]))
 	v.add_child(row([btn("الكأس", go.bind("cup"), false, 30), btn("الدوري", go.bind("league"), false, 30)]))
 	v.add_child(row([btn("الإعدادات", go.bind("settings"), false, 30), btn("التدريب", func():
 		kind = "train"
@@ -251,7 +288,7 @@ func scr_home() -> void:
 		ed = S.me
 		go("edit")))
 func foe() -> int:
-	var s = st.lg_next() if kind == "league" else (st.cup_tie() if kind == "cup" else [S.me, S.op])
+	var s = modes.tie() if kind == "car" else st.lg_next() if kind == "league" else (st.cup_tie() if kind == "cup" else [S.me, S.op])
 	return s[1] if s[0] == S.me else s[0]
 func scr_pre() -> void:
 	var v := panel(.5, "قبل الماتش", 1)
@@ -356,7 +393,7 @@ func para(s: String, z := 19, c := Color("#b9c6c9")) -> Label:
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size.x = 100
 	return l
-func tabs(l: Array, cur: String, f: Callable) -> HBoxContainer:
+func tabs(l: Array, cur, f: Callable) -> HBoxContainer:
 	var g := ButtonGroup.new()
 	var r := row([])
 	for q in l:
@@ -425,7 +462,7 @@ func scr_line() -> void:
 			go("line")))
 	else: ltab = "be"
 	var lst := people(v)
-	for i in (l.be if ltab == "be" else rest): lst.add_child(man(sq[i], line_tap.bind(i), i == lsel))
+	for i in (l.be if ltab == "be" else rest): lst.add_child(man(sq[i], line_tap.bind(i), i == lsel, "مصاب (%d)" % int(sq[i].inj) if int(sq[i].get("inj", 0)) > 0 else ""))
 	if c.has("src"): lst.add_child(para("المصدر: %s\nآخر تحديث للبيانات: %s" % [c.src, day(c.upd)], 16))
 	v.add_child(forms(func(f):
 		var n := Store.line(lc)
@@ -437,7 +474,7 @@ func scr_line() -> void:
 	var bt := row([btn("تمام", func():
 		lsel = -1
 		lnote = ""
-		go("pre"), true, 26)])
+		go("car" if kind == "car" else "pre"), true, 26)])
 	if mine: bt.add_child(btn("رجّع الأصلية", func():
 		st.keep_line(lc, null)
 		lsel = -1
@@ -447,6 +484,9 @@ func scr_line() -> void:
 func line_tap(i: int) -> void:
 	var sq: Array = D.CLUBS[lc].squad
 	lnote = ""
+	if int(sq[i].get("inj", 0)) > 0 and not Store.line(lc).xi.has(i):
+		lnote = "%s مصاب." % nm(sq[i])
+		return go("line")
 	if lsel < 0 or lsel == i:
 		lsel = -1 if lsel == i else i
 		return go("line")
@@ -490,6 +530,8 @@ func scr_settings() -> void:
 	v.add_child(opts("حجم الأزرار", "pad", [[0, "صغير"], [1, "وسط"], [2, "كبير"]]))
 	v.add_child(opts("الأزرار ناحية", "lefty", [[0, "اليمين"], [1, "الشمال"]]))
 	v.add_child(opts("وقت الماتش", "time", [[0, "نهار"], [1, "غروب"], [2, "ليل"]]))
+	v.add_child(opts("الجو", "rain", [[0, "ناشف"], [1, "مطر"], [2, "على حسب الحظ"]]))
+	v.add_child(opts("الملعب", "place", [[0, "كبير"], [1, "وسط"], [2, "ملعب الحي"]]))
 	v.add_child(opts("الجودة", "low", [[0, "عالية"], [1, "خفيفة"]]))
 	v.add_child(opts("الصوت", "snd", [[1, "شغال"], [0, "مقفول"]]))
 	v.add_child(opts("المعلق", "talk", [[1, "شغال"], [0, "مقفول"]]))
@@ -663,7 +705,7 @@ func scr_editp() -> void:
 		v.add_child(row([l, s, n]))
 	sl.call("الطول", "look.h", .9, 1.1, p.look.h, .005)
 	for k in (["gk", "pas", "pac"] if p.pos == "GK" else ["pac", "sho", "pas", "ctl", "def", "sta"]): sl.call(D.RAT.get(k, "الحراسة"), k, 30, 99, p[k])
-func pick(title: String, info: String, f: Callable) -> void:
+func pick(title: String, info: String, f: Callable, back := true) -> void:
 	var v := panel(.7, title)
 	v.add_child(text(info, 22, Color("#b9c6c9")))
 	var g := GridContainer.new()
@@ -749,16 +791,25 @@ func apply() -> void:
 	if not snd.on or not snd.talk: snd.hush()
 	view.set_time(S.set.time)
 	view.low = S.set.low == 1
-	get_viewport().scaling_3d_scale = .75 if view.low else 1.0
+	res = .75 if view.low else 1.0
+	get_viewport().scaling_3d_scale = res
+	view.set_ball_style(S.set.ball)
 	pad.zoom = [.86, 1.0, 1.16][S.set.pad]
 	pad.lefty = S.set.lefty == 1
 	if G:
-		G.m.rate = 90.0 / (S.set.minute * 2 * spd() * 60)
+		G.m.rate = G.get("rate", 90.0 / (S.set.minute * 2 * spd() * 60))
 		G.m.cfg = {"aP": S.set.aP, "aS": 2, "auto": 1}
 
 # ---------- المباراة ----------
 func start() -> void:
-	var tie = [S.me, S.op] if kind in ["quick", "train"] else (st.lg_next() if kind == "league" else st.cup_tie())
+	var cd: Dictionary = Modes.CH[chal] if kind == "chal" else {}
+	var opn: int = S.op
+	if cd.get("top", false):
+		for i in D.CLUBS.size():
+			if i != S.me and (opn == S.me or Store.rating(i) > Store.rating(opn)): opn = i
+	if kind == "car": modes.fit()
+	var tie = [S.me, opn] if kind in ["quick", "train", "chal", "fk"] else (modes.tie() if kind == "car" else (st.lg_next() if kind == "league" else st.cup_tie()))
+	var wet: bool = cd.get("wet", false) or (kind != "chal" and (S.set.rain == 1 or (S.set.rain == 2 and randf() < .22)))
 	var u: int = S.me
 	var home: bool = tie[0] == u
 	var o: int = tie[1] if home else tie[0]
@@ -769,8 +820,16 @@ func start() -> void:
 		K[3].so = "#e85a9b"
 	var uf := Store.form_of(u)
 	var of := Store.form_of(o)
-	var m = Sim.new({"sides": [Store.side(u, uf), Store.side(o, of)], "ai": [false, true], "q": [1.0, D.DIFF[S.set.diff].q], "minute": S.set.minute * 2 * spd(), "ko": kind == "cup"})
-	G = {"m": m, "kind": kind, "u": u, "o": o, "home": home, "K": K, "form": uf, "mode": "play", "acc": 0.0, "chg": null, "toast": 0.0, "fa": m.frame(), "fb": m.frame(), "cut": true, "fx": 0.0, "rec": [], "k": 0, "rp": null, "clipped": false, "done": false, "ls": "", "pt": 0, "tries": 0, "cutaway": null, "shot": null, "it": 0.0, "slow": 0.0, "sc": {}, "rs": null, "quiet": 0.0, "sq": [], "lo": null, "nt": 3.0, "ais": 58.0}
+	var m = Sim.new({"sides": [Store.side(u, uf), Store.side(o, of)], "ai": [false, true], "q": [1.0, D.DIFF[S.set.diff].q], "minute": S.set.minute * 2 * spd(), "ko": kind == "cup", "wet": wet}.merged({"from": cd.from} if cd.has("from") else {}))
+	G = {"m": m, "kind": kind, "u": u, "o": o, "home": home, "K": K, "form": uf, "mode": "play", "acc": 0.0, "chg": null, "toast": 0.0, "fa": m.frame(), "fb": m.frame(), "cut": true, "fx": 0.0, "rec": [], "k": 0, "rp": null, "clipped": false, "done": false, "ls": "", "pt": 0, "tries": 0, "cutaway": null, "shot": null, "it": 0.0, "slow": 0.0, "sc": {}, "rs": null, "quiet": 0.0, "sq": [], "lo": null, "nt": 3.0, "ais": 58.0, "cd": cd, "fkn": cd.get("fk", 0), "fok": 0, "fw": -1.0, "fkm": kind == "fk" or cd.has("fk")}
+	if kind == "fk": G.fkn = 9999
+	m.sty[1] = cd.get("op", 0)
+	if cd.get("ten", false):
+		m.P[8].out = true
+		m.P[8].x = 999
+	if cd.has("from"): G.rate = (93.5 - cd.from.m) / 150.0
+	view.set_place(cd.get("place", S.set.place), wet)
+	snd.rain = wet
 	looks()
 	var h = K[0] if home else K[1]
 	var aw = K[1] if home else K[0]
@@ -789,7 +848,17 @@ func start() -> void:
 	lab.c1.color = Color(h.c1)
 	lab.c2.color = Color((K[1] if home else K[0]).c1)
 	tip("", 0)
-	if kind != "train": intro()
+	set_sty(0)
+	if kind == "chal" or kind == "fk":
+		snd.whistle(1)
+		if cd.get("pens", false): m.startPens()
+		elif G.fkn:
+			next_fk()
+		G.fa = m.frame()
+		G.fb = G.fa
+		G.cut = true
+		if cd.size(): tip("%s: %s" % [cd.n, cd.s[1]], 3.5)
+	elif kind != "train": intro()
 	else: snd.whistle(1)
 	if kind == "train":
 		m.train("free")
@@ -803,7 +872,7 @@ func looks() -> void:
 		var q: Dictionary = p.p.duplicate()
 		q.pos = p.role
 		L.append(view.look(q, G.K[(2 if p.role == "GK" else 0) + p.t], BOOT[(int(q.id) * 7) % 6], GLOVE[int(q.id) % 4]))
-	L.append(view.look({"look": {"sk": 2, "hs": 1, "hc": 0, "bd": 0, "h": 1.0}, "num": 0, "pos": "MF"}, {"c1": "#d7ef3a" if minf(Store.dist("#16181c", G.K[0].c1), Store.dist("#16181c", G.K[1].c1)) < 110 else "#16181c", "c2": "#e8e8e8", "c3": "#16181c", "so": "#16181c", "pat": 0}))
+	for x_ in 3: L.append(view.look({"look": {"sk": 2 + x_ % 2, "hs": 1, "hc": 0, "bd": 0, "h": 1.0}, "num": 0, "pos": "MF"}, {"c1": "#d7ef3a" if minf(Store.dist("#16181c", G.K[0].c1), Store.dist("#16181c", G.K[1].c1)) < 110 else "#16181c", "c2": "#e8e8e8", "c3": "#16181c", "so": "#16181c", "pat": 0}))
 	G.looks = L
 
 func make_hud() -> void:
@@ -873,7 +942,7 @@ func make_hud() -> void:
 	for q in [["كاميرا", func():
 		S.set.cam = {1: 3, 3: 2, 2: 1}[S.set.cam]
 		st.save()
-		tip({1: "جانبية", 2: "ورا وعالية", 3: "ورا اللاعب"}[S.set.cam], 1.2)], ["وقفة", pause]]:
+		tip({1: "جانبية", 2: "ورا وعالية", 3: "ورا اللاعب"}[S.set.cam], 1.2)], ["متوازن", func(): style(0)], ["وقفة", pause]]:
 		var b := btn(q[0], q[1], false, 22)
 		b.custom_minimum_size = Vector2(104, 50)
 		var sb := StyleBoxFlat.new()
@@ -881,10 +950,17 @@ func make_hud() -> void:
 		sb.set_corner_radius_all(10)
 		for x in ["normal", "hover"]: b.add_theme_stylebox_override(x, sb)
 		corner.add_child(b)
+		if q[0] == "متوازن":
+			b.custom_minimum_size.x = 128
+			lab.sty = b
 	lab.train = HBoxContainer.new()
 	lab.train.layout_direction = Control.LAYOUT_DIRECTION_LTR
-	for q in [["free", "لعب حر"], ["att", "هاجم وسدّد"], ["turn", "استلم ولف"], ["def", "دافع واقطع"]]:
+	for q in [["free", "لعب حر"], ["att", "هاجم وسدّد"], ["turn", "استلم ولف"], ["def", "دافع واقطع"], ["fk", "ضربات حرة"]]:
 		var b := btn(q[1], func():
+			if q[0] == "fk":
+				kind = "fk"
+				start()
+				return
 			G.m.train(q[0])
 			G.m.ev.clear()
 			G.cut = true
@@ -903,6 +979,56 @@ func make_hud() -> void:
 	lab.radar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lab.radar.draw.connect(draw_radar)
 	hud.add_child(lab.radar)
+func set_sty(x: int) -> void:
+	if not G: return
+	G.m.sty[0] = x
+	lab.sty.text = STY[x]
+func style(d: int) -> void: # 0 اللي بعدها، 1 أجرأ، -1 أأمن
+	if not G or G.mode != "play": return
+	var o := [-1, 0, 1, 2]
+	var i := o.find(G.m.sty[0])
+	set_sty(o[(i + 1) % 4] if d == 0 else o[clampi(i + d, 0, 3)])
+	tip("الخطة: " + STY[G.m.sty[0]], 1.4)
+func show_focus(b: Control) -> void:
+	focbox.visible = true
+	var r := b.get_global_rect().grow(5)
+	focbox.position = r.position
+	focbox.size = r.size
+func next_fk() -> void: # ضربة حرة جديدة في مكان مختلف
+	if G.kind == "chal" and G.fkn <= 0:
+		G.done = false
+		return fulltime()
+	G.fkn -= 1
+	var D := randf_range(18.5, 27.0)
+	var a := randf_range(-.75, .75)
+	var m = G.m
+	m.phase = "play"
+	m.clock = maxf(1.0, m.clock)
+	m.owner = null
+	m.setPiece("free", 0, m.T[0].dir * (Sim.PL - cos(a) * D), sin(a) * D)
+	m.ev.clear()
+	G.fw = -1.0
+	G.cut = true
+	fkc = null
+	if G.kind == "chal": tip("فاضل %d" % (G.fkn + 1), 1.2)
+func fk_flow(dt: float) -> bool: # تدريب وتحدي الضربات الحرة: كل محاولة لوحدها
+	if not G.fkm: return false
+	var m = G.m
+	if G.fw >= 0:
+		G.fw -= dt
+		if G.fw < 0: next_fk()
+		return true
+	if m.phase == "restart" and m.rs.type == "free": return true
+	if m.phase == "goal": G.fw = 1.9
+	elif m.phase != "play" or not m.shot: G.fw = 1.3
+	return true
+func celebrate(dir: String) -> void:
+	if G and G.m.phase == "goal" and G.m.gBy and G.m.gBy.t == 0 and G.m.gT < 3.6:
+		G.m.joy(JOYS[dir])
+		G.joyed = true
+func skip_scene() -> void:
+	if G.mode == "replay": end_replay()
+	elif G.mode == "intro" and G.it > .6: end_intro()
 func draw_radar() -> void:
 	if not G: return
 	var r: Control = lab.radar
@@ -993,6 +1119,12 @@ func events() -> void:
 			"offside":
 				say("offside", null, 2)
 				snd.whistle()
+			"adv":
+				tip("العب! إتاحة فرصة", 1.6)
+				snd.react("boo", .4, .1)
+			"bump":
+				snd.hit("trap", 10)
+				view.shake = maxf(view.shake, .12)
 			"foul":
 				say("foul", e.p, 2, 1.5)
 				snd.whistle()
@@ -1016,8 +1148,9 @@ func events() -> void:
 				tip("%s  (%d من %d)" % ["نقطة!" if e.ok else "جرّب تاني", G.pt, G.tries], 2.2)
 			"restart":
 				var mine: bool = e.team == 0
-				var T := {"kickoff": "اضغط تمرير علشان تبدأ", "throw": "تماس ليك: وجّه ومرّر", "corner": "ركنية ليك: مرّر جوه المنطقة", "goalkick": "ضربة مرمى ليك", "free": "ضربة حرة ليك", "pen": "ضربة جزاء! وجّه وطوّل على التسديد", "shoot": "وجّه وطوّل على التسديد"}
-				var O := {"shoot": "وجّه الحارس يمين أو شمال"}
+				var T := {"kickoff": "اضغط تمرير علشان تبدأ", "throw": "تماس ليك: وجّه ومرّر", "corner": "ركنية ليك: مرّر جوه المنطقة", "goalkick": "ضربة مرمى ليك", "free": "ضربة حرة ليك", "pen": "", "shoot": ""}
+				var O := {"shoot": "حرّك حارسك، وارميه ناحية الكورة", "pen": "حرّك حارسك، وارميه ناحية الكورة"}
+				if e.type == "free" and not mine and Vector2(m.T[1].dir * Sim.PL - m.b.x, m.b.z).length() < 31: O.free = "حرّك حارسك، وارميه ناحية الكورة"
 				G.rt = mine
 				var sh = G.shot if G.shot and t - G.shot.t < 5.0 else null
 				if e.type == "goalkick" and sh and sh.live:
@@ -1026,7 +1159,7 @@ func events() -> void:
 				elif e.type == "pen": say("pen", null, 3, 3.0, e.team)
 				elif e.type == "corner": say("corner", null, 1, 1.8, e.team)
 				if mine: tip(T.get(e.type, ""), 9)
-				elif O.has(e.type): tip(O[e.type], 2)
+				elif O.has(e.type): tip(O[e.type], 2.6)
 				if e.type in ["corner", "goalkick"] and sh: close_up(sh.p)
 				elif e.type in ["free", "pen"] and G.get("foul"): close_up(G.foul, 1.5)
 				G.foul = null
@@ -1051,7 +1184,9 @@ func scored(e: Dictionary) -> void:
 	var n := 0
 	for g in m.goals:
 		if g.p == e.p and not g.own: n += 1
-	tip("", 0)
+	tip("اسحب واحتفل: فوق ركب، شمال طيارة، يمين رقصة، تحت تحية" if mine and not e.own and not gp.live() else "", 3.0)
+	G.joyed = false
+	if G.fkm: G.fok += 1
 	G.cutaway = null
 	var key := "goal" if mine else "goal_against"
 	if e.own: key = "own"
@@ -1097,7 +1232,8 @@ func intro() -> void:
 	if not G.home: q.reverse()
 	G.q = q
 	var sub := "ماتش ودي"
-	if G.kind == "league": sub = "الدوري، الجولة %d من 7" % (int(S.lg.r) + 1)
+	if G.kind == "car": sub = "وضع المدرب، الجولة %d" % (int(S.car.r) + 1)
+	elif G.kind == "league": sub = "الدوري، الجولة %d من 7" % (int(S.lg.r) + 1)
 	elif G.kind == "cup": sub = "الكأس، %s" % Store.RN[S.cup.rounds.size() - 1]
 	show.put("title", {"a": q[0], "b": q[1], "sub": sub}, IT[0])
 	snd.song = "chant1"
@@ -1126,10 +1262,11 @@ func intro_frame(dt: float) -> void:
 	view.rig.BP = Vector3(0, .13, 3)
 	view.set_ball(Vector3(0, .13, 0))
 	for i in 22:
+		if G.m.P[i].out: continue
 		var mine: bool = (i < 11) == G.home
 		var px: float = (-1.7 - (i % 11) * 1.05) * (1.0 if mine else -1.0)
 		view.draw_man(i, "n%d" % i, false, px, -1.5, 0.0, G.looks[i], 0, 0.0, float(i) * 1.7, 0.0, 0.0, t)
-	view.draw_man(22, "n22", false, 0.0, -1.2, 0.0, G.looks[22], 0, 0.0, 4.0, 0.0, 0.0, t)
+	for i in 3: view.draw_man(22 + i, "n%d" % (22 + i), false, [0.0, -.75, .75][i], -1.2, 0.0, G.looks[22 + i], 0, 0.0, 4.0 + i, 0.0, 0.0, t)
 	view.marks_begin()
 	view.marks_end()
 	view.excite(.75)
@@ -1186,7 +1323,7 @@ func resume() -> void:
 func leave() -> void:
 	G = null
 	clear()
-	go(kind if kind in ["league", "cup"] else "home")
+	go(kind if kind in ["league", "cup", "car", "chal"] else "home")
 func pause() -> void:
 	if not G or G.mode != "play": return
 	stop_play("pause")
@@ -1204,8 +1341,9 @@ func pause() -> void:
 	v.add_child(opts("بُعد الكاميرا", "zoom", [[0, "قريبة"], [1, "وسط"], [2, "بعيدة"]]))
 	v.add_child(opts("الصوت", "snd", [[1, "شغال"], [0, "مقفول"]]))
 	if G.kind != "train": stats(v)
-	v.add_child(btn("اخرج" if G.kind in ["quick", "train"] else "انسحب (خسارة 3-0)", func():
+	v.add_child(btn("اخرج" if G.kind in ["quick", "train", "chal", "fk"] else "انسحب (خسارة 3-0)", func():
 		if G.kind == "league": st.lg_round([0, 3] if G.home else [3, 0])
+		elif G.kind == "car": modes.note = modes.played([0, 3] if G.home else [3, 0], [], [])
 		elif G.kind == "cup": st.cup_round({"g": [0, 3] if G.home else [3, 0], "w": G.o, "t": "انسحاب"})
 		leave()))
 func subs(out := -1) -> void: # نفس رسمة الملعب، والتبديل بينزل في أول وقفة
@@ -1309,14 +1447,22 @@ func fulltime() -> void:
 		var T := st.table()
 		for i in 8:
 			if T[i].i == S.me: x = "مركزك دلوقتي %d" % (i + 1) if int(S.lg.r) < 7 else ("إنت بطل الدوري!" if i == 0 else "الدوري خلص، وإنت في المركز %d" % (i + 1))
+	elif G.kind == "car":
+		var gl := []
+		for g in m.goals: if g.t == 0 and not g.own and g.p: gl.append(g.p.get("key", ""))
+		modes.note = modes.played(sc, m.P.filter(func(p): return p.t == 0).map(func(p): return p.p.get("key", "")), gl)
+		x = modes.note
+	elif G.kind == "chal":
+		var n: int = modes.stars(chal, G)
+		x = "★".repeat(n) + "☆".repeat(3 - n) + ("  " + G.cd.s[n - 1] if n else "  جرّب تاني")
 	elif G.kind == "cup":
 		st.cup_round({"g": sc, "w": G.u if w > 0 else G.o, "t": "ترجيح" if m.pk else ""})
 		x = "خرجت من الكأس" if w < 0 else ("إنت بطل الكأس!" if S.cup.rounds[-1].size() == 1 else "اتأهلت!")
-	var v := panel(.62, "كسبت!" if w > 0 else ("خسرت المرة دي" if w < 0 else "تعادل"))
+	var v := panel(.62, G.cd.n if G.kind == "chal" else "كسبت!" if w > 0 else ("خسرت المرة دي" if w < 0 else "تعادل"))
 	big(v)
 	if x != "": v.add_child(text(x, 28, YEL, true))
 	v.add_child(btn("كمّل", leave, true, 32))
-	if G.kind == "quick": v.add_child(btn("ماتش تاني", start))
+	if G.kind in ["quick", "chal"]: v.add_child(btn("ماتش تاني" if G.kind == "quick" else "جرّب تاني", start))
 	stats(v)
 
 # ---------- التحكم ----------
@@ -1330,13 +1476,13 @@ func key_vec() -> Vector2:
 	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): v.y -= 1
 	return v.limit_length(1.0)
 func read_input() -> void:
-	var v: Vector2 = pad.stick if pad.held("stick") else key_vec()
+	var v: Vector2 = pad.stick if pad.held("stick") else (key_vec() + gp.left()).limit_length(1.0)
 	var w := world(v)
 	var i = G.m.inp
 	i.x = w.x
 	i.z = w.y
-	i.run = pad.held("run") != null or Input.is_key_pressed(KEY_SHIFT)
-	i.jock = (pad.held("through") != null or Input.is_key_pressed(KEY_K)) and G.m.sit() != "ball"
+	i.run = pad.held("run") != null or Input.is_key_pressed(KEY_SHIFT) or gp.run()
+	i.jock = (pad.held("through") != null or Input.is_key_pressed(KEY_K) or gp.jock()) and G.m.sit() != "ball"
 func on_down(k: String, f: Dictionary) -> void:
 	if G and G.mode == "play" and f.sit == "ball" and k in ["pass", "through", "shoot"] and G.m.phase != "pens": G.chg = {"k": k, "t": 0.0}
 func on_swipe(k: String, dir: String, v: Vector2, f: Dictionary) -> void:
@@ -1416,13 +1562,17 @@ func draw_frame(f: PackedFloat32Array, dt: float, live := true) -> void:
 	var b := Vector3(f[0], f[1], f[2])
 	view.rig.BP = b
 	view.set_ball(b)
-	for i in 23:
+	for i in 25:
 		var j := 3 + i * 8
 		if f[j] > 900: view.men[i].s.visible = false
 		else: view.draw_man(i, i, live, f[j], f[j + 1], f[j + 2], G.looks[i], roundi(f[j + 3]), f[j + 4], f[j + 5], f[j + 6], f[j + 7], t)
+	view.props(roundi(f[3 + 22 * 8 + 3]), f[3 + 22 * 8 + 7] > .5)
 func _process(dt: float) -> void:
 	t += dt
 	if not view.rig: return
+	quality(dt)
+	gp.tick(dt)
+	fk.tick(dt)
 	dt = clampf(dt, .0005, .1)
 	if not G: return hero(dt)
 	var m = G.m
@@ -1455,7 +1605,7 @@ func _process(dt: float) -> void:
 		if G.cut: G.fa = G.fb
 		if m.phase == "goal" and m.gT > 4.7 and not G.clipped:
 			G.clipped = true
-			if S.set.rep and G.kind != "train":
+			if S.set.rep and G.kind != "train" and not G.fkm:
 				var e: int = G.rec.size() - int(30 * (m.gT - .95))
 				var clip: Array = G.rec.slice(maxi(0, e - 135), maxi(3, e))
 				show.drop()
@@ -1468,6 +1618,11 @@ func _process(dt: float) -> void:
 					show.put("rep", {"c": Color(G.K[m.gTeam].c1)}))
 		if m.phase != "goal": G.clipped = false
 		pad.sit = m.sit()
+		fk_flow(dt)
+		if not G or G.mode != "play": return
+		if m.clock > 70 and G.k % 120 == 0 and not G.cd.has("op"):
+			var df: int = m.T[1].score - m.T[0].score
+			m.sty[1] = (2 if m.clock > 80 else 1) if df < 0 else (-1 if df > 0 else 0)
 		follow(dt)
 		if G.toast > 0:
 			G.toast -= dt
@@ -1499,12 +1654,37 @@ func _process(dt: float) -> void:
 	lab.radar.queue_redraw()
 	pad.modulate.a = move_toward(pad.modulate.a, .15 if G.cutaway else 1.0, dt * 5)
 	if G.cutaway: lab.radar.visible = false
+func quality(dt: float) -> void: # لو الموبايل بيسخن أو بيبطّأ ننزّل دقة الرسم لوحدها
+	if not G or G.mode != "play": return
+	fps[0] += dt
+	fps[1] += 1
+	if fps[0] < 2.5: return
+	var f: float = fps[1] / fps[0]
+	fps = [0.0, 0]
+	if f < 44 and res > .55: res = maxf(.55, res - .1)
+	elif f > 57 and res < (.75 if view.low else 1.0): res = minf(.75 if view.low else 1.0, res + .04)
+	if absf(get_viewport().scaling_3d_scale - res) > .01: get_viewport().scaling_3d_scale = res
 func at(v: PackedFloat32Array, p) -> Vector3:
 	var j: int = 3 + G.m.P.find(p) * 8
 	return Vector3(v[j], 0, v[j + 1])
 func camera(v: PackedFloat32Array, dt: float) -> void:
 	var m = G.m
 	var rt = m.rs if m.phase == "restart" else null
+	if rt and rt.type == "free" and fkc == null and Vector2(m.T[rt.team].dir * Sim.PL - m.b.x, m.b.z).length() < 34 and not (rt.team == 0 and fk.skip) and not G.cutaway:
+		var q := Vector3(m.T[rt.team].dir * Sim.PL, 0, 0)
+		var bb := Vector3(m.b.x, 0, m.b.z)
+		var dd := (q - bb).normalized()
+		fkc = {"e": bb - dd * 6.8 + Vector3(0, 2.5, 0) + dd.cross(Vector3.UP) * .9, "g": q + Vector3(0, 1.1, 0), "t": 1.1}
+		ce = Vector3.INF
+	if fkc:
+		if m.phase != "restart" and not m.shot: fkc.t -= dt
+		if fkc.t <= 0 or (m.phase == "restart" and (m.rs.type != "free" or (m.rs.team == 0 and fk.skip))) or (m.phase == "goal" and m.gT > .7):
+			fkc = null
+			ce = Vector3.INF
+			foc = {}
+		elif not G.cutaway:
+			fw = Vector2(signf(fkc.g.x), 0)
+			return eye(fkc.e, fkc.g, .66, dt, 8)
 	var pen: bool = (rt != null and rt.type in ["pen", "shoot"]) or m.phase in ["pens", "penwait"]
 	var far := Vector2(m.recv.x - m.b.x, m.recv.z - m.b.z).length() if not m.owner and m.recv and m.phase == "play" else 0.0
 	var want := 0.0 if m.owner or m.phase != "play" else clampf(maxf(0, v[1] - 2) * .035 + maxf(0, far - 18) * .011, 0, .22)
@@ -1564,7 +1744,7 @@ func marks(v: PackedFloat32Array) -> void:
 	lab.own.visible = false
 	var ow = m.owner
 	if ow and ow != c and not ow.out and m.phase != "goal" and G.mode == "play" and not G.cutaway: tag(lab.own, at(v, ow) + Vector3(0, 2.15 * ow.p.look.h, 0), ow)
-	if c and not c.out and m.phase != "goal" and G.mode == "play" and not G.cutaway:
+	if c and not c.out and m.phase != "goal" and G.mode == "play" and not G.cutaway and not fk.on:
 		var p := at(v, c)
 		var h: float = c.p.look.h
 		view.mark("ring", p + Vector3(0, .03, 0), 1.0, YEL)
@@ -1593,8 +1773,8 @@ func tag(l: Label, q: Vector3, p) -> void:
 	l.position = view.cam.unproject_position(q) - hud.position - Vector2(l.size.x * .5, l.size.y)
 	l.position.x = clampf(l.position.x, 4, maxf(4, hud.size.x - l.size.x - 4))
 func live_hud(on: bool) -> void: # الأزرار والرادار بيختفوا في الاحتفال والإعادة
-	pad.on = on and G.mode == "play"
-	lab.radar.visible = on and G.kind != "train"
+	pad.on = on and G.mode == "play" and not fk.on
+	lab.radar.visible = on and G.kind != "train" and not fk.on
 	lab.corner.visible = on
 	lab.sc.get_parent().visible = G.kind != "train" and (on or G.mode == "play")
 func replay(dt: float) -> void: # ثلاث زوايا: جانبية، ورا الجون، وبطيئة لازقة في الكورة
@@ -1638,6 +1818,12 @@ func end_replay() -> void:
 		G.fb = G.m.frame()
 		G.fa = G.fb)
 func _input(e: InputEvent) -> void:
+	if G and G.m.phase == "goal" and G.mode == "play" and e is InputEventScreenTouch:
+		if e.pressed: jt[e.index] = e.position
+		elif jt.has(e.index):
+			var d: Vector2 = e.position - jt[e.index]
+			jt.erase(e.index)
+			if d.length() > 36: celebrate(Pad.dir4(d))
 	if not G or not ((e is InputEventScreenTouch and e.pressed) or (e is InputEventKey and e.pressed)): return
 	if G.mode == "replay": end_replay()
 	elif G.mode == "intro" and G.it > .6: end_intro()

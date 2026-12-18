@@ -3,7 +3,7 @@ extends RefCounted
 const D = preload("res://scripts/data.gd")
 var PATH := "user://save.json"
 const RN := ["ربع النهائي", "نصف النهائي", "النهائي"]
-var S := {"me": 0, "op": 3, "k1": "h", "k2": "h", "form": "4-3-3", "lg": null, "cup": null, "hon": [], "set": {"minute": 3, "spd": 1, "diff": 0, "time": 2, "cam": 1, "zoom": 1, "snd": 1, "rep": 1, "low": 0, "aP": 2, "lefty": 0, "pad": 1, "talk": 1}, "v": 2, "ed": {}, "lu": {}}
+var S := {"me": 0, "op": 3, "k1": "h", "k2": "h", "form": "4-3-3", "lg": null, "cup": null, "hon": [], "set": {"minute": 3, "spd": 1, "diff": 0, "time": 2, "cam": 1, "zoom": 1, "snd": 1, "rep": 1, "low": 0, "aP": 2, "lefty": 0, "pad": 1, "talk": 1, "rain": 2, "place": 0, "ball": 0}, "v": 2, "ed": {}, "lu": {}, "car": null, "ch": {"stars": 0, "done": {}}}
 static func whole(x): # أرقام الجيسون بترجع كسور
 	if x is float and x == floorf(x): return int(x)
 	if x is Array: return x.map(func(i): return whole(i))
@@ -35,6 +35,10 @@ func load_all() -> void:
 	if not S.lu is Dictionary: S.lu = {}
 	if not D.FORMS.has(S.form): S.form = "4-3-3"
 	if not S.ed is Dictionary: S.ed = {}
+	S.car = whole(S.car)
+	S.ch = whole(S.ch)
+	if not S.ch is Dictionary or not S.ch.has("done"): S.ch = {"stars": 0, "done": {}}
+	if S.car is Dictionary and (not S.car.has("fx") or int(S.car.c) >= D.CLUBS.size()): S.car = null
 	lu = S.lu
 	for c in S.ed: ed_apply(int(c))
 func save() -> void:
@@ -123,9 +127,10 @@ static func side(c: int, f: String) -> Dictionary:
 		if not xi.has(i) and not be.has(sq[i]): be.append(sq[i])
 	return {"xi": xi.map(func(i): return sq[i]), "bench": be, "slots": D.FORMS[f]}
 func keep_line(c: int, l) -> void:
-	if l == null: S.lu.erase(str(c))
-	else: S.lu[str(c)] = l
-	lu = S.lu
+	if l == null: lu.erase(str(c))
+	else:
+		l.n = D.CLUBS[c].squad.size()
+		lu[str(c)] = l
 	save()
 static func rating(c: int) -> int:
 	var t := 0

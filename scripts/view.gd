@@ -33,6 +33,13 @@ var glows: Array = []
 var conf := CPUParticles3D.new()
 var smoke: Array = []
 var shake := 0.0
+var rain := CPUParticles3D.new()
+var wet := false
+var town := MultiMeshInstance3D.new()
+var flag2: Array = [] # رايات المساعدين
+var card := MeshInstance3D.new()
+var tier := 1.0
+const BALLS := [["#f7f7f2", "#15171a"], ["#ffd21f", "#1a2a6c"], ["#ff5a1f", "#ffffff"], ["#57e0c0", "#5a1fa0"], ["#e8b02c", "#3a2400"]]
 
 static func lin(h: String) -> Vector3:
 	var c := Color(h)
@@ -74,7 +81,7 @@ func build() -> void:
 	for i in 16:
 		var m = head.rig.ib[i]
 		skin.add_bind(i, Transform3D(Vector3(m[0], m[4], m[8]), Vector3(m[1], m[5], m[9]), Vector3(m[2], m[6], m[10]), Vector3(m[3], m[7], m[11])))
-	var codes := {"MAN": Sh.MAN, "SHADOW": Sh.SHADOW, "FIELD": Sh.FIELD, "WORLD": Sh.WORLD, "NET": Sh.NET, "SKY": Sh.SKY, "FLAG": Sh.FLAG, "GLOW": Sh.GLOW}
+	var codes := {"MAN": Sh.MAN, "SHADOW": Sh.SHADOW, "FIELD": Sh.FIELD, "WORLD": Sh.WORLD, "NET": Sh.NET, "SKY": Sh.SKY, "FLAG": Sh.FLAG, "GLOW": Sh.GLOW, "BLOCK": Sh.BLOCK}
 	for k in codes: mats[k] = mat(codes[k])
 	mats.MAN.set_shader_parameter("uNum", texture("num.png", true))
 	mats.MAN.set_shader_parameter("uFace", texture("face.png"))
@@ -122,10 +129,105 @@ func build() -> void:
 	cup.material_override = obj_mat(lin("#e8b02c"), 11)
 	cup.visible = false
 	add_child(cup)
-	for i in 23: men.append(make_man())
+	for i in 25: men.append(make_man())
 	build_life()
+	build_extra()
 
 # أعلام في المدرج، ووهج الكشافات، وقصاصات ودخان الأهداف
+func build_extra() -> void:
+	# المطر: خطوط حوالين الكاميرا
+	var q := QuadMesh.new()
+	q.size = Vector2(.018, .62)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(.82, .9, 1.0, .34)
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	q.material = m
+	rain.mesh = q
+	rain.amount = 420
+	rain.lifetime = .75
+	rain.preprocess = .7
+	rain.local_coords = false
+	rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	rain.emission_box_extents = Vector3(15, 1.0, 13)
+	rain.direction = Vector3(.06, -1, 0)
+	rain.spread = 1.0
+	rain.initial_velocity_min = 19.0
+	rain.initial_velocity_max = 23.0
+	rain.gravity = Vector3.ZERO
+	rain.emitting = false
+	rain.visible = false
+	rain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(rain)
+	# عماير حوالين ملعب الحي
+	var bx := BoxMesh.new()
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = bx
+	mm.instance_count = 46
+	var R := RandomNumberGenerator.new()
+	R.seed = 11
+	for i in 46:
+		var a := TAU * i / 46.0
+		var w := R.randf_range(13, 20)
+		var h := R.randf_range(13, 34)
+		var p := Vector3(cos(a) * R.randf_range(104, 122), h * .5 - .5, sin(a) * R.randf_range(80, 96))
+		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, -a + R.randf_range(-.2, .2)).scaled(Vector3(w, h, R.randf_range(11, 16))), p))
+		mm.set_instance_color(i, [Color("#c9a27c"), Color("#b98b6a"), Color("#d8c3a0"), Color("#9c8c82"), Color("#c77f5a")][i % 5])
+	town.multimesh = mm
+	town.material_override = mats.BLOCK
+	town.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	town.visible = false
+	add_child(town)
+	for k in 2:
+		var fl := Node3D.new()
+		var st := CylinderMesh.new()
+		st.top_radius = .012
+		st.bottom_radius = .012
+		st.height = .62
+		var a := MeshInstance3D.new()
+		a.mesh = st
+		a.position.y = -.22
+		a.material_override = obj_mat(Vector3(.02, .02, .02))
+		var c := MeshInstance3D.new()
+		var cl := BoxMesh.new()
+		cl.size = Vector3(.012, .26, .34)
+		c.mesh = cl
+		c.position = Vector3(0, -.4, .17)
+		c.material_override = obj_mat(Vector3(.95, .32, .02) if k else Vector3(.95, .75, .02))
+		for x in [a, c]:
+			x.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			fl.add_child(x)
+		fl.visible = false
+		add_child(fl)
+		flag2.append(fl)
+	var cb := BoxMesh.new()
+	cb.size = Vector3(.1, .15, .006)
+	card.mesh = cb
+	card.material_override = obj_mat(Vector3(.95, .75, .02), 1)
+	card.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	card.visible = false
+	add_child(card)
+func set_place(st: int, wet_: bool) -> void: # 0 كبير، 1 وسط، 2 ملعب الحي
+	wet = wet_
+	tier = [1.0, 1.0, .3][st]
+	mats.WORLD.set_shader_parameter("uTop", [99.0, 13.6, 5.4][st])
+	mats.FIELD.set_shader_parameter("uPat", [0.0, 1.0, 2.0][st])
+	mats.FIELD.set_shader_parameter("uWet", 1.0 if wet else 0.0)
+	town.visible = st > 0
+	rain.visible = wet
+	rain.emitting = wet
+func set_ball_style(i: int) -> void:
+	ball.material_override.set_shader_parameter("uA", lin(BALLS[i][0]))
+	ball.material_override.set_shader_parameter("uB", lin(BALLS[i][1]))
+func props(ref_st: int, red: bool) -> void: # الكارت في إيد الحكم
+	card.visible = ref_st == 23 and men[22].s.visible
+	if card.visible:
+		card.material_override.set_shader_parameter("uA", Vector3(.85, .02, .02) if red else Vector3(.95, .72, .02))
+
 static func seat(side: int, along: float, up: float) -> Vector3: # نقطة على المدرج السفلي. side: 0 قدام، 1 ورا، 2 شمال، 3 يمين
 	var y := 1.3 + up * 10.8
 	if side < 2: return Vector3(along, y, (41.5 + up * 12.6) * (-1 if side == 0 else 1))
@@ -223,7 +325,7 @@ func paint_flags(a: String, b: String, c: String, d: String) -> void: # أغلب
 		if away:
 			side = 0 if i % 2 else 3
 			al = R.randf_range(27, 44) if side == 0 else R.randf_range(-26, -8)
-		var p := seat(side, al, R.randf_range(.1, .8)) + Vector3(0, 2.3, 0)
+		var p := seat(side, al, R.randf_range(.1, .8) * tier) + Vector3(0, 2.3, 0)
 		var yaw: float = [0.0, PI, PI * .5, -PI * .5][side] + R.randf_range(-.5, .5)
 		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * R.randf_range(.6, 1.15)), p))
 		var x := lin(c if away else a)
@@ -336,12 +438,17 @@ func make_man() -> Dictionary:
 	add_child(s)
 	for i in 16: s.add_bone("b%d" % i)
 	var o := {"s": s, "far": null, "lk": null, "on": true}
+	# خامة لكل لاعب: جسم، وراس وشعر. من غير مخزن مشترك
+	o.mb = mats.MAN.duplicate()
+	o.mh = mats.MAN.duplicate()
+	mats["man%d" % mats.size()] = o.mb
+	mats["man%d" % mats.size()] = o.mh
 	for k in ["body", "head", "hair", "sb", "sh"]:
 		var m := MeshInstance3D.new()
 		s.add_child(m)
 		m.skin = skin
 		m.skeleton = NodePath("..")
-		m.material_override = mats.SHADOW if k[0] == "s" else mats.MAN
+		m.material_override = mats.SHADOW if k[0] == "s" else (o.mb if k == "body" else o.mh)
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		o[k] = m
 	o.sb.mesh = meshes.body_lo
@@ -370,6 +477,7 @@ func draw_man(i: int, key, live: bool, x: float, z: float, a: float, lk: Diction
 		var away := not seen(Vector3(x, 1.0, z))
 		if away:
 			m.s.visible = false
+			if i > 22: flag2[i - 23].visible = false
 			r.wait = r.get("wait", 0.0) + rig.fdt
 			return
 	var keep: float = rig.fdt
@@ -380,6 +488,12 @@ func draw_man(i: int, key, live: bool, x: float, z: float, a: float, lk: Diction
 	var s: Skeleton3D = m.s
 	s.visible = true
 	for b in 16: s.set_bone_pose(b, rig.B[b])
+	if i >= 22:
+		var hand: Transform3D = rig.B[9] * Transform3D(Basis.IDENTITY, Vector3(0, -.07, 0))
+		if i == 22: card.transform = hand * Transform3D(Basis.IDENTITY, Vector3(0, -.08, .02))
+		else:
+			flag2[i - 23].visible = true
+			flag2[i - 23].transform = hand
 	var far: bool = cam.position.distance_to(Vector3(x, 1, z)) * tan(deg_to_rad(cam.fov) * .5) * 2.0 > (4.0 if low else 7.5)
 	if m.lk != lk or m.far != far:
 		m.far = far
@@ -390,9 +504,9 @@ func draw_man(i: int, key, live: bool, x: float, z: float, a: float, lk: Diction
 		if lk.hs > 0: m.hair.mesh = meshes["hair_" + HAIR[lk.hs] + lo]
 		if m.lk != lk:
 			m.lk = lk
-			for n in [m.body, m.head, m.hair]:
-				for k in lk.par: n.set_instance_shader_parameter(k, lk.par[k])
-	m.body.set_instance_shader_parameter("p_v", Vector4(clampf(r.vx, -9, 9), 0, clampf(r.vz, -9, 9), i) if live else Vector4(0, 0, 0, i))
+			for n in [m.mb, m.mh]:
+				for k in lk.par: n.set_shader_parameter(k, lk.par[k])
+	m.mb.set_shader_parameter("p_v", Vector4(clampf(r.vx, -9, 9), 0, clampf(r.vz, -9, 9), i) if live else Vector4(0, 0, 0, i))
 	m.sb.visible = not low
 	m.sh.visible = not low
 func seen(p: Vector3) -> bool:
@@ -403,6 +517,8 @@ func seen(p: Vector3) -> bool:
 	return absf(q.y) < h + 2.5 and absf(q.x) < h * vp.x / maxf(1.0, vp.y) + 3.0
 func hide_from(i: int) -> void:
 	for k in range(i, men.size()): men[k].s.visible = false
+	for f in flag2: f.visible = false
+	card.visible = false
 
 func set_ball(p: Vector3, r := 0.13, show := true) -> void:
 	ball.visible = show
@@ -416,7 +532,15 @@ func set_ball(p: Vector3, r := 0.13, show := true) -> void:
 	ball_sh.transform = ball.transform
 
 func set_time(i: int) -> void:
-	var e = TIMES[i]
+	var e: Dictionary = TIMES[i].duplicate()
+	if wet:
+		e.fd = .0046
+		e.sc = e.sc * (.8 if i == 2 else .62)
+		if i < 2:
+			e.fog = Vector3(.42, .47, .52)
+			e.hz = Vector3(.5, .55, .6)
+			e.z = Vector3(.28, .33, .4)
+			e.sa = .22
 	for k in mats:
 		var m: ShaderMaterial = mats[k]
 		m.set_shader_parameter("uSun", e.sun.normalized()); m.set_shader_parameter("uSunC", e.sc); m.set_shader_parameter("uSky", e.sky); m.set_shader_parameter("uGnd", e.gnd)
@@ -471,6 +595,7 @@ func look_from(e: Vector3, t: Vector3, f: float, ox := 0.0, oy := 0.0) -> void:
 		var k := Time.get_ticks_msec() * .001
 		cam.position += (cam.basis.x * sin(k * 47.0) + cam.basis.y * sin(k * 61.0 + 1.0)) * shake * .1
 	sky.position = cam.position
+	if wet: rain.position = cam.position - cam.basis.z * 11.0 + Vector3(0, 8.0, 0)
 
 func _process(dt: float) -> void:
 	shake *= pow(.02, dt)

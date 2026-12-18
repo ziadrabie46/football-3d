@@ -10,6 +10,8 @@ var want := 0.0 # همهمة
 var sing := 0.0 # غنا
 var song := "chant1"
 var duck := 0.0
+var wetp := AudioStreamPlayer.new()
+var rain := false
 var mic := AudioStreamPlayer.new()
 var vo := {} # فهرس كليبات المعلق
 var vb: PackedByteArray
@@ -54,6 +56,16 @@ func _ready() -> void:
 	lib.head = tone(.11, hit.call(260.0, 110.0, .35, .08))
 	lib.post = tone(.7, func(t: float, k: float) -> float: return (sin(TAU * 420 * t) * .35 + sin(TAU * 1130 * t) * .18 + sin(TAU * 1890 * t) * .1) * pow(1.0 - k, 3.0))
 	lib.whistle = tone(.5, func(t: float, k: float) -> float: return signf(sin(TAU * 2750 * t + sin(TAU * 32 * t) * 3.0)) * .07 * minf(1.0, minf(k, 1.0 - k) * 20.0))
+	var lp := [0.0, 0.0]
+	lib.rain = tone(2.0, func(_t: float, _k: float) -> float:
+		lp[0] += (randf_range(-1, 1) - lp[0]) * .38
+		lp[1] += (lp[0] - lp[1]) * .05
+		return (lp[0] - lp[1]) * .5)
+	lib.rain.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	lib.rain.loop_end = lib.rain.data.size() / 2
+	wetp.stream = lib.rain
+	wetp.volume_db = -13.0
+	add_child(wetp)
 	for i in 10:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -114,6 +126,9 @@ func hush() -> void:
 	left = 0.0
 	mic.stop()
 func _process(dt: float) -> void:
+	if (rain and on) != wetp.playing:
+		if rain and on: wetp.play()
+		else: wetp.stop()
 	if left > 0: # بالوقت مش بإشارة الانتهاء، علشان المتصفح
 		left -= dt
 		if left <= 0: next_clip()
