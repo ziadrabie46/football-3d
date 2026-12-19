@@ -479,7 +479,7 @@ func snap_in(p: PackedByteArray) -> void:
 		ping = roundi(rtt * 1000)
 		lb[0] += 1; lb[1] += r_; lb[2] = maxi(lb[2], roundi(r_ * 1000))
 	var off := now - float(s[0]) # التأخير المتغيّر في وصول اللقطات
-	if off - base > .45 or base == INF: bk = [off, off, off, off, now] # ساعة صاحب الأوضة وقفت (هدف، شوط): نبدأ القياس من جديد
+	if absf(off - base) > .45 or base == INF: bk = [off, off, off, off, now] # ساعة صاحب الأوضة وقفت (هدف، شوط): نبدأ القياس من جديد
 	elif now - bk[4] > 1.2: bk = [off, off, bk[0], bk[1], now]
 	bk[0] = minf(bk[0], off)
 	bk[1] = maxf(bk[1], off)
@@ -509,6 +509,7 @@ func play(dt: float) -> void:
 		it = 0.0
 		send()
 		return
+	if not guest and M.G.mode == "play": it = 0.0 # كان بيتجمّع طول الشوط ويقفز بالساعة عند الضيف
 	if M.G.mode != "play" and M.G.mode != "half": return
 	if not guest: return
 	if it > .03:
@@ -518,7 +519,7 @@ func play(dt: float) -> void:
 	var last: float = q[-1][0]
 	var tg := now - base - dly # ساعة هادية، علشان الحركة متسرّعش وتبطّأ مع كل لقطة
 	if pt == 0.0 or absf(tg - pt) > .7: pt = minf(tg, last)
-	if pt >= last and now - float(get_meta("lw", 0.0)) > .5:
+	if pt >= last and M.G.mode == "play" and now - float(get_meta("lw", 0.0)) > .5:
 		set_meta("lw", now)
 		lb[3] += 1
 	pt = minf(last, pt + dt * clampf(1.0 + (tg - pt) * 1.6, .7, 1.35))
