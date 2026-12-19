@@ -46,7 +46,8 @@ var bk: Array = [0.0, 0.0, 0.0, 0.0, 0.0]
 var dly := .1
 var rtt := -1.0
 var bad := 0.0
-var gp_ := -1 # بينج الضيف عند صاحب الأوضة
+var gp_ := -1 # رعشة النت عند الضيف
+var itv := .034 # المدة بين اللقطات
 var lb := [0, 0.0, 0, 0] # للتشخيص: عدد، مجموع، أعلى، كام مرة اللقطات اتأخرت
 var ping := -1 # بالملي ثانية، للعرض
 var now := 0.0
@@ -118,7 +119,7 @@ func stick(safe: bool) -> void:
 	sn += 1
 	sent[sn] = now
 	sent.erase(sn - 90)
-	up({"k": "i", "x": snappedf(-i.x, .02), "z": snappedf(-i.z, .02), "r": i.run, "j": i.jock, "s": sn, "g": ping}, safe)
+	up({"k": "i", "x": snappedf(-i.x, .02), "z": snappedf(-i.z, .02), "r": i.run, "j": i.jock, "s": sn, "g": ping, "q": roundi(jit * 1000)}, safe)
 
 # ---------- الاتصال المباشر ----------
 func direct() -> bool: return rtc != null and cu != null and cu.get_ready_state() == 1 and cr.get_ready_state() == 1
@@ -353,6 +354,7 @@ func data(d) -> void:
 			if guest or not M.G or M.G.kind != "net" or int(d.get("s", gs + 1)) <= gs: return
 			gs = int(d.get("s", 0))
 			ping = int(d.get("g", -1))
+			gp_ = int(d.get("q", 0))
 			var m = M.G.m
 			m.cx(1)
 			m.inp.x = clampf(float(d.x), -1, 1)
@@ -394,7 +396,7 @@ func stepped(m) -> void: # بعد كل خطوة عند صاحب الأوضة
 	st_ += 1.0 / 60
 	n += 1
 	if m.ev.size(): push_ev(m.ev)
-	var ev_: int = 2 if ping < 260 else (3 if ping < 420 else 4)
+	var ev_: int = 2 if gp_ < 130 else 3 # نقلل لو النت مخنوق، مش لو بعيد
 	if n % ev_ == 0 or m.ev.any(func(e): return e.k in ["half", "full"]): send()
 func stopped() -> bool: return not rdy[1] or (not direct() and (hold or not ws))
 
@@ -485,7 +487,8 @@ func snap_in(p: PackedByteArray) -> void:
 	bk[1] = maxf(bk[1], off)
 	base = minf(bk[0], bk[2])
 	jit = minf(maxf(bk[1], bk[3]) - base, .25)
-	dly = lerpf(dly, clampf(.036 + jit * .9, .05, .24), .12)
+	if q.size() and float(s[0]) > q[-1][0]: itv = lerpf(itv, minf(float(s[0]) - q[-1][0], .12), .08)
+	dly = lerpf(dly, clampf(itv * 1.15 + jit * .9, .05, .28), .12)
 	var x_ := [float(s[0]), f, s]
 	var k_ := q.size()
 	while k_ > 0 and q[k_ - 1][0] >= x_[0]: k_ -= 1
