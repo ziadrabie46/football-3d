@@ -25,7 +25,10 @@ var fin := {}
 var stick := Vector2.ZERO
 var origin := Vector2.ZERO
 var sit := "ball"
-var on := false
+var on := false:
+	set(v):
+		if on and not v: drop_all()
+		on = v
 var power := -1.0
 var font: Font
 var zoom := 1.0
@@ -51,6 +54,19 @@ func reset() -> void:
 	fin.clear()
 	stick = Vector2.ZERO
 	power = -1.0
+func drop_all() -> void: # الأزرار اختفت: سيب كل حاجة، والصباع اللي لسه على الشاشة بيرجع يشتغل لما تظهر
+	var ks: Array = fin.values().map(func(f): return f.k)
+	reset()
+	for k in ks: if k != "stick": dropped.emit(k)
+func _notification(w: int) -> void:
+	if w in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED] and not edit: drop_all()
+func again(i: int, p: Vector2) -> void: # صباع كان نازل قبل ما الأزرار تظهر
+	if p.distance_to(center("run")) < radius("run") and not held("run"):
+		var n := Time.get_ticks_msec()
+		fin[i] = {"k": "run", "p": p, "t": n, "sit": sit_now.call(), "used": false, "dir": "", "h": [[n, p]], "last": n, "far": 0.0}
+	elif (p.x < size.x * .5) != lefty and not held("stick") and p.y > size.y * .2:
+		origin = p
+		fin[i] = {"k": "stick"}
 static func dir4(v: Vector2) -> String:
 	if absf(v.x) > absf(v.y): return "right" if v.x > 0 else "left"
 	return "down" if v.y > 0 else "up"
@@ -108,7 +124,7 @@ func down(i: int, p: Vector2) -> void:
 	pressed.emit(best, f)
 
 func move(i: int, p: Vector2) -> void:
-	if not fin.has(i): return
+	if not fin.has(i): return again(i, p)
 	var f = fin[i]
 	var u := unit()
 	if f.k == "stick":

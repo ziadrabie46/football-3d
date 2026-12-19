@@ -974,7 +974,7 @@ func start() -> void:
 	var of := Store.form_of(o)
 	var hst: bool = kind == "net" and not net.guest
 	var m = (NetSim if kind == "net" and net.guest else Sim).new({"sides": [Store.side(u, uf), Store.side(o, of)], "ai": [false, kind != "duo" and not hst], "q": [1.0, 1.0 if kind == "net" else D.DIFF[eco.cur.diff if kind == "eco" else S.set.diff].q], "minute": 5.0 if kind == "net" else S.set.minute * 2 * spd(), "ko": kind in ["cup", "duo"] or (kind == "eco" and eco.cur.get("ko", false)) or (kind == "car" and modes.is_cup()), "wet": wet}.merged({"from": cd.from} if cd.has("from") else {}))
-	G = {"m": m, "kind": kind, "u": u, "o": o, "home": home, "K": K, "form": uf, "mode": "play", "acc": 0.0, "chg": null, "toast": 0.0, "fa": m.frame(), "fb": m.frame(), "cut": true, "fx": 0.0, "rec": [], "k": 0, "rp": null, "clipped": false, "done": false, "ls": "", "pt": 0, "tries": 0, "cutaway": null, "shot": null, "it": 0.0, "slow": 0.0, "sc": {}, "rs": null, "quiet": 0.0, "sq": [], "lo": null, "nt": 3.0, "ais": 58.0, "cd": cd, "fkn": cd.get("fk", 0), "fok": 0, "fw": -1.0, "fkm": kind == "fk" or cd.has("fk"), "clips": [], "hk": [], "sit": 74.0, "st": null, "fkt": 0.0, "hurt": null, "sq1": null, "out0": []}
+	G = {"m": m, "kind": kind, "u": u, "o": o, "home": home, "K": K, "form": uf, "mode": "play", "acc": 0.0, "chg": null, "toast": 0.0, "fa": m.frame(), "fb": m.frame(), "cut": true, "scn": null, "fx": 0.0, "rec": [], "k": 0, "rp": null, "clipped": false, "done": false, "ls": "", "pt": 0, "tries": 0, "cutaway": null, "shot": null, "it": 0.0, "slow": 0.0, "sc": {}, "rs": null, "quiet": 0.0, "sq": [], "lo": null, "nt": 3.0, "ais": 58.0, "cd": cd, "fkn": cd.get("fk", 0), "fok": 0, "fw": -1.0, "fkm": kind == "fk" or cd.has("fk"), "clips": [], "hk": [], "sit": 74.0, "st": null, "fkt": 0.0, "hurt": null, "sq1": null, "out0": []}
 	if kind in ["quick", "car", "league", "cup", "duo"]: m.hurtR = .055
 	if kind == "net":
 		G.rate = 90.0 / 300.0
@@ -1091,6 +1091,16 @@ func make_hud() -> void:
 	ns.content_margin_right = 10
 	lab.name.add_theme_stylebox_override("normal", ns)
 	hud.add_child(lab.name)
+	lab.talk = text("", 23, DARK, true)
+	var tk_: StyleBoxFlat = ts.duplicate()
+	tk_.bg_color = Color.WHITE
+	tk_.set_corner_radius_all(14)
+	tk_.set_content_margin_all(7)
+	tk_.content_margin_left = 16
+	tk_.content_margin_right = 16
+	lab.talk.add_theme_stylebox_override("normal", tk_)
+	lab.talk.visible = false
+	hud.add_child(lab.talk)
 	lab.own = text("", 18, Color.WHITE, true)
 	var os: StyleBoxFlat = ns.duplicate()
 	os.bg_color = Color(.03, .07, .08, .78)
@@ -1252,6 +1262,97 @@ func follow(dt: float) -> void: # ينطق اسم اللي معاه الكورة
 	var near: bool = o.x * m.T[o.t].dir > 26
 	say("gk" if o.role == "GK" and randf() < .4 else ("danger" if near and randf() < .6 else "name"), o, 0, 0.0)
 func is_home(tt: int) -> bool: return (tt == 0) == G.home
+# ---------- مشهد الحكم ----------
+const ARG := ["لمست الكورة يا حكم!", "ده تمثيل!", "ولا لمسته!", "هو اللي وقع لوحده!", "كل دي قسوة؟", "بص على الإعادة!"]
+const ASK := ["كارت يا حكم!", "ده ضربه!", "كل مرة كده!"]
+func scene_go(e: Dictionary) -> void:
+	if G.kind == "train": return
+	G.cutaway = null
+	G.foul = null
+	fkc = null
+	foc = {}
+	G.scn = e
+	e.u = 0.0
+	e.shot = -1
+	e.say_ = [ARG[randi() % ARG.size()], ARG[(randi() % 3 + 3) % ARG.size()], ASK[randi() % ASK.size()]]
+	tip("", 0)
+	if e.k2 != "talk" and G.kind != "net": get_tree().create_timer(.9).timeout.connect(func(): if G and G.scn == e: tip("المس الشاشة علشان تعدّي", 1.6))
+func scene_skip() -> void:
+	if not G or not G.scn or G.kind == "net" or G.scn.u < .9 or not G.m.scn: return
+	if G.scn.k2 in ["yellow", "red"] and not G.scn.get("card"): scene_card(G.m.scn.k == "red")
+	G.m.dT = 0.0
+func scene_card(red: bool, two := false) -> void:
+	var e = G.scn
+	e.card = 2 if red else 1
+	var p = e.p
+	show.put("card", {"red": red, "i": G.u if p.t == 0 else G.o, "n": "%s  %s" % [num(p.p), nm(p.p)], "sub": "طرد! كمّلوا ناقصين" if red and not two else ("تاني إنذار: طرد!" if red else "إنذار")}, 3.0)
+	say("red" if red else "yellow", p, 3, 0.0)
+	snd.react("boo" if is_home(p.t) else "clap", .9, .3)
+func scene_tick(dt: float) -> void:
+	var e = G.scn
+	var m = G.m
+	e.u += dt * (1.0 if G.kind == "net" else spd())
+	var done: bool = m.phase != "dead" or e.u > e.T + 1.5
+	if G.kind != "net" and m.scn == null: done = true
+	if done:
+		G.scn = null
+		lab.talk.visible = false
+		ce = Vector3.INF
+		return
+	var two: bool = e.second
+	if e.k2 in ["yellow", "red"]:
+		if e.u > 2.35 and not e.get("card"): scene_card(e.k2 == "red" and not two)
+		if two and e.u > 4.4 and e.card == 1: scene_card(true, true)
+	if not e.get("w2") and e.u > 2.9:
+		e.w2 = true
+		snd.react("boo", .7, .2)
+func scene_cam(v: PackedFloat32Array, dt: float) -> void:
+	var e = G.scn
+	var c := Vector3(e.x, 0, e.z)
+	var ex := Vector3(e.e, 0, 0)
+	var sz := Vector3(0, 0, e.s)
+	var late: float = 2.0 if e.second else 0.0
+	var i := 0
+	match str(e.k2):
+		"talk": i = 5
+		"pen": i = 0 if e.u < 1.2 else (1 if e.u < 3.3 else 2)
+		_:
+			i = 0 if e.u < 1.5 else (1 if e.u < 3.6 + late else 2)
+			if e.k2 == "red" and e.u > 6.0 + late: i = 3
+	var cut: bool = i != e.shot
+	e.shot = i
+	if cut: ce = Vector3.INF
+	var rf := Vector3(v[3 + 22 * 8], 0, v[4 + 22 * 8])
+	var of := at(v, e.p)
+	match i:
+		0: eye(c - sz * 6.0 - ex * 3.2 + Vector3(0, 1.15, 0), (c - sz * 1.6 + ex * .4) + Vector3(0, .85, 0), .62, dt, 3.0) # مكان الفاول والحكم جاي
+		1: eye(c + ex * (3.9 - e.u * .1) + sz * -2.5 + Vector3(0, 1.45, 0), rf + Vector3(0, 1.58, 0) + ex * .35 + sz * .2, .56, dt, 5.0) # من ورا اللاعب على الحكم والكارت
+		2: eye(c - ex * 2.5 - sz * 1.25 + Vector3(0, 1.75, 0), of + ex * .4 + sz * .25 + Vector3(0, 1.4, 0), .52, dt, 4.0) # وشوش المعترضين
+		3: eye(of + Vector3(e.e * .75, 0, -e.s).normalized() * 3.6 + Vector3(0, 1.05, 0) + ex * .6, of + Vector3(0, 1.15, 0), .56, dt, 6.0) # ماشي لبرّه
+		5: eye(c - sz * 4.6 + ex * (.9 + e.u * .1) + Vector3(0, 1.5, 0), c + ex * .85 + Vector3(0, 1.2, 0), .52, dt, 4.0)
+	talk_tag(v, i)
+func talk_tag(v: PackedFloat32Array, i: int) -> void: # كلام اللاعيبة فوق راسهم
+	var e = G.scn
+	var l: Label = lab.talk
+	var who = null
+	var s := ""
+	var late: float = 2.0 if e.second else 0.0
+	if i == 5 and e.u > 1.0 and e.u < 3.0: who = e.p; s = e.say_[0]
+	elif i == 2:
+		var w: float = e.u - (3.3 if e.k2 == "pen" else 3.6 + late)
+		if w < 1.5: who = e.p; s = e.say_[0]
+		elif e.ms.size(): who = e.ms[0]; s = e.say_[1]
+	elif i == 1 and e.u < 2.2 and e.ms.size() and e.k2 == "pen": who = e.ms[0]; s = "بنلتي إيه بس!"
+	l.visible = false
+	if who == null or who.out: return
+	var q := at(v, who) + Vector3(0, 2.02 * who.p.look.h, 0)
+	if view.cam.is_position_behind(q): return
+	l.text = s
+	l.reset_size()
+	l.visible = true
+	l.position = view.cam.unproject_position(q) - hud.position - Vector2(l.size.x * .5, l.size.y)
+	l.position.x = clampf(l.position.x, 8, maxf(8, hud.size.x - l.size.x - 8))
+	l.position.y = maxf(l.position.y, 62)
 func close_up(p, sec := 1.6) -> void: # لقطة قريبة والكورة واقفة
 	if p and not p.out and G.kind != "train" and G.mode == "play": G.cutaway = {"p": p, "t": sec, "T": sec}
 func events() -> void:
@@ -1318,15 +1419,15 @@ func events() -> void:
 							G.sq1 = [1, e.p, n]
 							break
 			"bump":
-				snd.hit("trap", 10)
-				view.shake = maxf(view.shake, .12)
+				snd.hit("trap", 6 if e.get("soft") else 10)
+				if not e.get("soft"): view.shake = maxf(view.shake, .12)
+			"scene": scene_go(e)
 			"foul":
-				say("foul", e.p, 2, 1.5)
+				if G.kind == "net" or m.scn == null or m.scn.k in ["talk", "pen"]: say("foul", e.p, 2, 1.5)
 				snd.whistle()
 				snd.react("boo", .6 if is_home(e.p.t) else .9, .25)
 				G.foul = e.p
 			"card":
-				say("red" if e.red else "yellow", e.p, 3, 2.6)
 				G.foul = e.p
 			"goal": scored(e)
 			"pengoal":
@@ -1523,11 +1624,13 @@ func stats(v: VBoxContainer) -> void:
 		v.add_child(h)
 func stop_play(mode: String) -> void:
 	G.mode = mode
+	lab.talk.visible = false
 	pad.on = false
 	pad.reset()
 	G.chg = null
 func resume() -> void:
 	clear()
+	G.menu = false
 	G.mode = "play"
 func leave() -> void:
 	G = null
@@ -1607,7 +1710,7 @@ func subs(out := -1) -> void: # نفس رسمة الملعب، والتبديل 
 			pause(), true))
 func do_subs() -> void: # أول ما اللعب يقف: البديل ينزل باسمه ورقمه، والتحكم يروح له
 	var m = G.m
-	if G.kind == "train" or not (m.phase in ["restart", "dead"] or G.mode == "half"): return
+	if G.kind == "train" or m.scn or not (m.phase in ["restart", "dead"] or G.mode == "half"): return
 	var L: Array = G.sq.map(func(q): return [0, q.o, q.n])
 	G.sq = []
 	if G.sq1:
@@ -1642,6 +1745,7 @@ func do_subs() -> void: # أول ما اللعب يقف: البديل ينزل �
 	show.put("sub", {"c": Color(G.K[last.t].c1), "i": G.u if last.t == 0 else G.o, "n": "%s  %s" % [num(last.p), nm(last.p)], "sub": "، ".join(names)}, 3.4)
 func halftime(s: String) -> void:
 	stop_play("half")
+	G.menu = false
 	G.title = s
 	var v := panel(.62, s)
 	big(v)
@@ -1667,6 +1771,7 @@ func halftime(s: String) -> void:
 func fulltime() -> void:
 	if G.done: return
 	G.done = true
+	if G.kind == "net": net.report()
 	stop_play("full")
 	var m = G.m
 	var a: int = m.T[0].score
@@ -1842,7 +1947,7 @@ func _process(dt: float) -> void:
 		if tut: tut.tick(dt)
 		if not G or G.mode != "play": return
 		if G.hurt and m.phase in ["dead", "restart"] and m.T[0].subs < 5 and not m.P.has(G.hurt): G.hurt = null
-		if G.hurt and m.phase in ["dead", "restart"] and not G.cutaway: # المصاب لازم يتبدّل
+		if G.hurt and m.phase in ["dead", "restart"] and not G.cutaway and not G.scn: # المصاب لازم يتبدّل
 			var hi: int = m.P.find(G.hurt)
 			G.hurt = null
 			if hi >= 0 and m.T[0].subs + G.sq.size() < 5 and m.T[0].bench.size():
@@ -1918,6 +2023,10 @@ func _process(dt: float) -> void:
 	if G.kind == "net" and net.guest: net.predict(v, dt)
 	camera(v, dt)
 	draw_frame(v, dt)
+	if G.scn: # اللي واقف قدام الكاميرا يختفي
+		for i in 22:
+			if Vector2(v[3 + i * 8] - view.cam.position.x, v[4 + i * 8] - view.cam.position.z).length() < 1.9: view.men[i].s.visible = false
+		scene_tick(dt)
 	if G.cutaway:
 		G.cutaway.t -= dt
 		if G.cutaway.t <= 0 or m.phase == "play":
@@ -1932,8 +2041,8 @@ func _process(dt: float) -> void:
 	view.excite(1.0 if m.phase == "goal" else clampf(.12 + m.exc * .9 + (.2 if G.sing > 0 else 0.0), 0, 1))
 	marks(v)
 	lab.radar.queue_redraw()
-	pad.modulate.a = move_toward(pad.modulate.a, .15 if G.cutaway else 1.0, dt * 5)
-	if G.cutaway: lab.radar.visible = false
+	pad.modulate.a = move_toward(pad.modulate.a, .0 if G.scn else (.15 if G.cutaway else 1.0), dt * 5)
+	if G.cutaway or G.scn: lab.radar.visible = false
 func quality(dt: float) -> void: # لو الموبايل بيسخن أو بيبطّأ ننزّل دقة الرسم لوحدها
 	if not G or G.mode != "play": return
 	fps[0] += dt
@@ -1950,7 +2059,7 @@ func at(v: PackedFloat32Array, p) -> Vector3:
 func camera(v: PackedFloat32Array, dt: float) -> void:
 	var m = G.m
 	var rt = m.rs if m.phase == "restart" else null
-	if rt and rt.type == "free" and fkc == null and Vector2(m.T[rt.team].dir * Sim.PL - m.b.x, m.b.z).length() < 34 and not (rt.team == 0 and fk.skip) and not G.cutaway:
+	if rt and rt.type == "free" and fkc == null and Vector2(m.T[rt.team].dir * Sim.PL - m.b.x, m.b.z).length() < 34 and not (rt.team == 0 and fk.skip) and not G.cutaway and not G.scn:
 		var q := Vector3(m.T[rt.team].dir * Sim.PL, 0, 0)
 		var bb := Vector3(m.b.x, 0, m.b.z)
 		var dd := (q - bb).normalized()
@@ -1980,6 +2089,7 @@ func camera(v: PackedFloat32Array, dt: float) -> void:
 			G.gc = m.gTeam + m.T[m.gTeam].score * 2
 			ce = Vector3.INF
 		return eye(s + Vector3(-d * 11.0, 2.2 + (m.gT - 3.3) * .8, -zz * 7.0), s + Vector3(d * 4.0, 3.2, zz * 3.0), .8, dt, 9.0)
+	if G.scn: return scene_cam(v, dt)
 	if G.cutaway:
 		var p = G.cutaway.p
 		var s := at(v, p)
@@ -2027,13 +2137,19 @@ func marks(v: PackedFloat32Array) -> void:
 	lab.name.visible = false
 	lab.own.visible = false
 	var ow = m.owner
-	if ow and ow != c and not ow.out and m.phase != "goal" and G.mode == "play" and not G.cutaway: tag(lab.own, at(v, ow) + Vector3(0, 2.15 * ow.p.look.h, 0), ow)
-	if c and not c.out and m.phase != "goal" and G.mode == "play" and not G.cutaway and not fk.on:
+	if ow and ow != c and not ow.out and m.phase != "goal" and G.mode == "play" and not G.cutaway and not G.scn: tag(lab.own, at(v, ow) + Vector3(0, 2.15 * ow.p.look.h, 0), ow)
+	if c and not c.out and m.phase != "goal" and G.mode == "play" and not G.cutaway and not G.scn and not fk.on:
 		var p := at(v, c)
 		var h: float = c.p.look.h
 		view.mark("ring", p + Vector3(0, .03, 0), 1.0, YEL)
 		view.mark("tri", p + Vector3(0, 2.1 * h + sin(t * 5) * .04, 0), 1.0, YEL)
-		if m.inp.run and m.sit() == "opp" and m.owner: view.mark("ring", at(v, m.owner) + Vector3(0, .03, 0), 1.05, Color("#ff7a1c"))
+		var gr: Array = m.grips(0)
+		if m.inp.run and m.sit() == "opp" and m.owner: # الدايرة بتقفل عليه كل ما تقرّب تاخدها
+			view.mark("ring", at(v, m.owner) + Vector3(0, .03, 0), lerpf(1.55, .55, clampf(gr[0], 0, 1)), Color("#ff7a1c").lerp(Color("#ff2a1c"), clampf(gr[0], 0, 1)))
+			if not S.set.get("prt", 0) and G.kind != "train":
+				S.set.prt = 1
+				tip("خليك لازق فيه: الدايرة تقفل والكورة تبقى ليك", 4.0)
+		elif gr[1] > .12: view.mark("ring", p + Vector3(0, .035, 0), lerpf(1.7, .7, clampf(gr[1], 0, 1)), Color("#ff2a1c"))
 		if not m.hum.is_empty() and m.hum[1].ctrl and not m.hum[1].ctrl.out: # اللاعب التاني
 			var p2 := at(v, m.hum[1].ctrl)
 			view.mark("ring", p2 + Vector3(0, .03, 0), 1.0, CYAN)
@@ -2106,6 +2222,7 @@ func end_replay() -> void:
 		G.fb = G.m.frame()
 		G.fa = G.fb)
 func _input(e: InputEvent) -> void:
+	if G and G.scn and G.mode == "play" and e.is_pressed() and not e.is_echo() and (e is InputEventScreenTouch or e is InputEventMouseButton or e is InputEventJoypadButton or (e is InputEventKey and e.keycode in [KEY_SPACE, KEY_ENTER])): scene_skip()
 	if G and G.m.phase == "goal" and G.mode == "play" and e is InputEventScreenTouch:
 		if e.pressed: jt[e.index] = e.position
 		elif jt.has(e.index):

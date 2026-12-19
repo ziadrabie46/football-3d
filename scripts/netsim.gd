@@ -1,6 +1,8 @@
 extends "res://scripts/sim.gd"
 # ماتش أونلاين عند الضيف: الحساب كله عند صاحب الأوضة، وهنا بنبعت الأوامر ونعرض اللي بييجي
 var net
+var grp: Array = [0.0, 0.0]
+func grips(_t: int) -> Array: return grp
 func step(_dt): pass
 func press(kind, pow = 0.3, type = "", _side = 0): net.cmd("press", [kind, pow, type])
 func skill(kind = null, _who = null):

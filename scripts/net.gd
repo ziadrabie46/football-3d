@@ -42,7 +42,12 @@ var sent := {}
 var lag := .2 # من حركة العصاية لحد ما تبان على الشاشة
 var jit := .03
 var base := INF
+var bk: Array = [0.0, 0.0, 0.0, 0.0, 0.0]
 var dly := .1
+var rtt := -1.0
+var bad := 0.0
+var gp_ := -1 # بينج الضيف عند صاحب الأوضة
+var lb := [0, 0.0, 0, 0] # للتشخيص: عدد، مجموع، أعلى، كام مرة اللقطات اتأخرت
 var ping := -1 # بالملي ثانية، للعرض
 var now := 0.0
 var lu := 0.0
@@ -300,6 +305,7 @@ func bye() -> void:
 	get_tree().create_timer(.4).timeout.connect(func(): if not on and room.get("over", false): stop())
 	room.over = true
 func hold_(x: bool, s: String) -> void:
+	if x and direct(): return # لسه متوصلين ببعض مباشرة
 	hold = x
 	why = s
 	if M.G: M.tip(s, 60.0 if x else 0.1)
@@ -324,7 +330,7 @@ func begin(d: Dictionary) -> void:
 	n = 0
 	pt = 0.0
 	it = 0.0
-	gs = 0; sn = 0; sent = {}; base = INF; jit = .03; dly = .1; lag = .2; ping = -1; hs = []; pc = null; pw = 0.0; bw = 0.0
+	rtt = -1.0; bad = 0.0; lb = [0, 0.0, 0, 0]; gs = 0; sn = 0; sent = {}; base = INF; jit = .03; dly = .1; lag = .2; ping = -1; hs = []; pc = null; pw = 0.0; bw = 0.0
 	p2p()
 	M.eco.net_start(d)
 	if rtc and not guest: rtc.create_offer()
@@ -379,6 +385,8 @@ func over(sc: Array, s: String) -> void:
 	if s != "": M.eco.netw = s
 	on = false
 	M.fulltime()
+func report() -> void: # أرقام سرعة النت بس، علشان أعرف أشخّص البطء
+	if lb[0]: tell(ws, {"a": "log", "v": {"p": roundi(lb[1] / lb[0] * 1000), "x": lb[2], "w": lb[3], "j": roundi(jit * 1000), "d": direct(), "f": Engine.get_frames_per_second(), "r": M.res, "g": guest}})
 func quit() -> void:
 	tell(ws, {"a": "quit"})
 	over([0, 3], "انسحبت من الماتش")
@@ -386,8 +394,9 @@ func stepped(m) -> void: # بعد كل خطوة عند صاحب الأوضة
 	st_ += 1.0 / 60
 	n += 1
 	if m.ev.size(): push_ev(m.ev)
-	if n % 2 == 0 or m.ev.any(func(e): return e.k in ["half", "full"]): send()
-func stopped() -> bool: return hold or not ws or not rdy[1]
+	var ev_: int = 2 if ping < 260 else (3 if ping < 420 else 4)
+	if n % ev_ == 0 or m.ev.any(func(e): return e.k in ["half", "full"]): send()
+func stopped() -> bool: return not rdy[1] or (not direct() and (hold or not ws))
 
 # ---------- صاحب الأوضة بيبعت
 func ix(p) -> int: return M.G.m.P.find(p) if p else -1
@@ -438,13 +447,14 @@ func send() -> void:
 	if m.rs: s[14] = [m.rs.type, m.rs.team, ix(m.rs.tk), m.rs.t, m.rs.tk != null and m.rs.tk.w != null]
 	s.append(evs)
 	s.append(gs)
+	s.append(m.grips(1))
 	var safe := evs.size() > 0
 	evs = []
 	if direct():
 		var c = cr if safe else cu
 		c.write_mode = 1
 		c.put_packet(b + var_to_bytes(s))
-	elif ws and ws.get_ready_state() == WebSocketPeer.STATE_OPEN and (ws.get_current_outbound_buffered_amount() < 20000 or safe): ws.send(b + var_to_bytes(s))
+	elif ws and ws.get_ready_state() == WebSocketPeer.STATE_OPEN and (ws.get_current_outbound_buffered_amount() < 1400 or safe): ws.send(b + var_to_bytes(s) + PackedByteArray([1 if safe else 0]))
 
 # ---------- الضيف بيستلم ويعرض، والملعب عنده ملفوف 180 درجة علشان يبقى فريقه هو الأول
 static func fl(i: int) -> int: return i if i < 0 else (i + 11) % 22
@@ -462,10 +472,20 @@ func snap_in(p: PackedByteArray) -> void:
 		f[j] = x if x > 900 else -x
 		f[j + 1] = -p.decode_half(o + 2); f[j + 2] = wrapf(p.decode_half(o + 4) + PI, -PI, PI); f[j + 3] = p[o + 6]
 		f[j + 4] = p.decode_half(o + 7); f[j + 5] = p.decode_half(o + 9); f[j + 6] = p.decode_half(o + 11); f[j + 7] = p.decode_half(o + 13)
+	if s.size() > 17 and sent.has(int(s[17])) and int(s[17]) != int(get_meta("ga", -1)): # رحلة رايح جاي فعلية
+		set_meta("ga", int(s[17]))
+		var r_: float = now - sent[int(s[17])]
+		rtt = r_ if rtt < 0 else lerpf(rtt, r_, .12)
+		ping = roundi(rtt * 1000)
+		lb[0] += 1; lb[1] += r_; lb[2] = maxi(lb[2], roundi(r_ * 1000))
 	var off := now - float(s[0]) # التأخير المتغيّر في وصول اللقطات
-	base = minf(base + .0005, off)
-	jit = maxf(off - base, jit - .0015)
-	dly = clampf(.04 + jit * 1.1, .05, .3)
+	if off - base > .45 or base == INF: bk = [off, off, off, off, now] # ساعة صاحب الأوضة وقفت (هدف، شوط): نبدأ القياس من جديد
+	elif now - bk[4] > 1.2: bk = [off, off, bk[0], bk[1], now]
+	bk[0] = minf(bk[0], off)
+	bk[1] = maxf(bk[1], off)
+	base = minf(bk[0], bk[2])
+	jit = minf(maxf(bk[1], bk[3]) - base, .25)
+	dly = lerpf(dly, clampf(.036 + jit * .9, .05, .24), .12)
 	var x_ := [float(s[0]), f, s]
 	var k_ := q.size()
 	while k_ > 0 and q[k_ - 1][0] >= x_[0]: k_ -= 1
@@ -496,8 +516,17 @@ func play(dt: float) -> void:
 		stick(false)
 	if q.is_empty(): return
 	var last: float = q[-1][0]
-	if pt == 0.0 or last - pt > 1.2: pt = last - dly
-	pt = minf(last, pt + dt * clampf(1.0 + (last - dly - pt) * 2.5, 0.0, 2.0))
+	var tg := now - base - dly # ساعة هادية، علشان الحركة متسرّعش وتبطّأ مع كل لقطة
+	if pt == 0.0 or absf(tg - pt) > .7: pt = minf(tg, last)
+	if pt >= last and now - float(get_meta("lw", 0.0)) > .5:
+		set_meta("lw", now)
+		lb[3] += 1
+	pt = minf(last, pt + dt * clampf(1.0 + (tg - pt) * 1.6, .7, 1.35))
+	if direct(): # الطريق المباشر وحش: نرجع للسيرفر
+		bad = bad + dt if jit > .14 or rtt > .4 else maxf(0.0, bad - dt)
+		if bad > 3.0:
+			tell(ws, {"a": "d", "d": {"k": "srv"}})
+			p2p_off()
 	while q.size() > 1 and q[1][0] <= pt:
 		q.pop_front()
 		take(q[0])
@@ -522,11 +551,11 @@ func take(x: Array) -> void:
 	var at := func(i): return P[fl(int(i))] if int(i) >= 0 else null
 	if s.size() > 17 and sent.has(int(s[17])):
 		lag = lerpf(lag, clampf(now - sent[int(s[17])], .03, .6), .12)
-		ping = roundi(lag * 1000)
 		sent.erase(int(s[17]))
 	m.clock = s[1]; m.half = s[2]; m.phase = s[3]; m.T[0].score = s[5]; m.T[1].score = s[4]
 	m.owner = at.call(s[6]); m.recv = at.call(s[7]); m.ctrl = at.call(s[8])
 	if s[9] != null: m.gTeam = 1 - int(s[9])
+	if s.size() > 18: m.grp = s[18]
 	m.gT = s[10]; m.gBy = at.call(s[11]); m.exc = s[12]
 	if m.ctrl: m.ctrl.stam = s[13]
 	if s[14] is Array:
@@ -550,6 +579,7 @@ func take(x: Array) -> void:
 				m.T[0].st = v[1]
 				m.T[1].st = v[0]
 			else: o[k] = unpack(v)
+		if o.k == "scene": for k in ["x", "z", "e", "s"]: o[k] = -float(o[k])
 		if o.k == "goal": m.goals.append(o)
 		m.ev.append(o)
 	if m.ev.size(): M.events()
@@ -577,20 +607,27 @@ func predict(v: PackedFloat32Array, dt: float) -> void:
 			var J: float = m.vmax(c, false)
 			var k := clampf((l - .12) / .74, 0, 1)
 			want = d / l * ((J * .55 + (m.vmax(c, true) - J * .55) * k) if i.run and c.stam > .05 else (.9 + (J - .9) * pow(k, 1.35))) * (.95 if m.owner == c else 1.02)
-			if m.recv == c and not m.owner: want = want.lerp(vs, .6)
+			if m.recv == c and not m.owner: want = want.lerp(vs, .75)
+		var foe: bool = m.owner != null and m.owner.t != c.t
+		var tb := Vector2(v[0] - v[j], v[2] - v[j + 1])
+		if i.jock and m.owner != c: want = d * (2.0 / maxf(l, .12) + 2.6) if l > .12 else vs # الرقابة: وشه للخصم
+		elif i.run and foe and tb.length() > .3: # الضغط بيوجّهه للكورة لوحده زي عند صاحب الأوضة
+			var z_ := .6 if tb.length() < 1.6 else (.45 if tb.length() < 3.0 else .28)
+			want = ((tb.normalized() * z_ + d / l * (1.0 - z_)).normalized() if l > .12 else tb.normalized()) * m.vmax(c, c.stam > .05)
+		elif i.run and not m.owner: want = want.lerp(vs, .6)
 	if not ok_: want = vs
 	pv = pv.move_toward(want, 15.0 * dt * (1.3 if want.length() < pv.length() else 1.0))
 	hs.append([now, pv * dt])
 	while hs.size() and now - hs[0][0] > lag: hs.pop_front()
 	po = Vector2.ZERO
 	for h in hs: po += h[1]
-	po = po.limit_length(3.2)
+	po = (po * minf(1.0, .34 / maxf(lag, .05))).limit_length(2.6)
 	pw = move_toward(pw, 1.0 if ok_ else 0.0, dt * 5.0)
 	if not c: return
 	var e := po * pw
 	v[j] = clampf(v[j] + e.x, -M.Sim.PL - 3, M.Sim.PL + 3)
 	v[j + 1] = clampf(v[j + 1] + e.y, -M.Sim.PW - 3, M.Sim.PW + 3)
-	if pv.length() > .4 and ok_ and not auto: pa = lerp_angle(pa, atan2(pv.x, pv.y), 1.0 - exp(-dt * 13.0))
+	if pv.length() > .4 and ok_ and not auto and not (i.jock and m.owner != c): pa = lerp_angle(pa, atan2(pv.x, pv.y), 1.0 - exp(-dt * 13.0))
 	else: pa = lerp_angle(pa, v[j + 2], 1.0 - exp(-dt * 8.0))
 	dp = Vector2(v[j], v[j + 1])
 	v[j + 2] = lerp_angle(v[j + 2], pa, pw)

@@ -51,7 +51,7 @@ func player(m: Dictionary, live: bool, x: float, z: float, a: float, lk: Diction
 	var fz := cos(a)
 	var bd := Vector2(BP.x - x, BP.z - z).length()
 	pose(st, T, ph, sp, ex, t, 1.0 - ss(9, 20, bd) if live else 0.0)
-	if st >= 21 or (st == 5 and ex >= 3): extra(st, T, ex, t)
+	if st >= 21 or (st == 5 and ex >= 3) or (st == 0 and ex != 0.0): extra(st, T, ex, t)
 	feet(m, x, z, a, ph, sp, dt)
 	if J.ik > .01 and st != 4:
 		var af: float = m.ax * fx + m.az * fz
@@ -609,6 +609,49 @@ func extra(st: int, T: float, ex: float, t: float) -> void: # إشارات ال�
 	elif st == 25: # نقطة الجزاء
 		J.aR = lerpf(J.aR, -.95, k); J.oR = .05; J.eR = lerpf(J.eR, -.03, k)
 		J.px = lerpf(J.px, .12, k)
+	elif st == 0: # كتف في كتف
+		var q := absf(ex)
+		var sd := signf(ex)
+		J.roll += .24 * ex
+		J.px += .16 * q
+		J.low = maxf(J.low, .07 * q)
+		J.tw += .22 * ex
+		if sd > 0:
+			J.oL = lerpf(J.oL, 1.0, q); J.eL = lerpf(J.eL, -1.0, q); J.aL = lerpf(J.aL, -.35, q * .7)
+		else:
+			J.oR = lerpf(J.oR, 1.0, q); J.eR = lerpf(J.eR, -1.0, q); J.aR = lerpf(J.aR, -.35, q * .7)
+	elif st == 26: # «أنا عملت إيه؟» فاتح إيديه
+		var b := sin(T * 5.2)
+		J.aL = lerpf(J.aL, -.62 - .16 * b, k); J.aR = lerpf(J.aR, -.62 - .16 * b, k)
+		J.oL = lerpf(J.oL, .78, k); J.oR = lerpf(J.oR, .78, k)
+		J.eL = lerpf(J.eL, -.95 + .2 * b, k); J.eR = lerpf(J.eR, -.95 + .2 * b, k)
+		J.px = lerpf(J.px, .1 + .05 * b, k)
+		J.hd = -.12 * k
+	elif st == 27: # بيجادل ويشاور بإيده
+		var b := sin(T * 9.0) * (.6 + .4 * sin(T * 1.7))
+		J.aR = lerpf(J.aR, -1.15 - .34 * b, k); J.oR = .16; J.eR = lerpf(J.eR, -.75 + .5 * b, k)
+		J.aL = lerpf(J.aL, -.2, k); J.oL = lerpf(J.oL, .7, k); J.eL = lerpf(J.eL, -.8, k)
+		J.px = lerpf(J.px, .2, k)
+		J.tw = .16 * b * k
+		J.hd = (.06 + .08 * b) * k
+	elif st == 28: # بيطلب الكارت من الحكم
+		var b := sin(T * 10.0)
+		J.aR = lerpf(J.aR, -2.2, k); J.oR = .12; J.eR = lerpf(J.eR, -.55 + .4 * b, k)
+		J.aL = lerpf(J.aL, -.3, k); J.eL = lerpf(J.eL, -.5, k)
+		J.px = lerpf(J.px, .08, k)
+	elif st == 29: # إيديه على راسه
+		J.aL = lerpf(J.aL, -2.45, k); J.aR = lerpf(J.aR, -2.45, k)
+		J.oL = lerpf(J.oL, .62, k); J.oR = lerpf(J.oR, .62, k)
+		J.eL = lerpf(J.eL, -2.15, k); J.eR = lerpf(J.eR, -2.15, k)
+		J.px = lerpf(J.px, -.06, k)
+		J.hd = (-.2 + .08 * sin(T * 2.2)) * k
+	elif st == 32: # «خلاص، ارجع»
+		var b := sin(T * 7.0)
+		J.aR = lerpf(J.aR, -1.25, k); J.oR = .2 + .3 * b * k; J.eR = lerpf(J.eR, -.5, k)
+		J.aL = lerpf(J.aL, -1.1, k); J.oL = .2 + .3 * b * k; J.eL = lerpf(J.eL, -.55, k)
+	elif st == 33: # بيطلّع الكارت من جيبه
+		J.aR = lerpf(J.aR, -.35, k); J.oR = .1; J.eR = lerpf(J.eR, -2.0, k)
+		J.hd = .3 * k
 	elif st == 31: # راية التسلل
 		J.aR = lerpf(J.aR, -3.05, k); J.oR = .05; J.eR = lerpf(J.eR, -.03, k)
 

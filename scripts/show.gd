@@ -78,6 +78,7 @@ func _draw() -> void:
 			"line": lineup(u, W, H, i)
 			"goal": goal(u, W, H, i)
 			"sub": sub(u, W, H, i)
+			"card": card(u, W, H, i)
 			"rep":
 				slab(Rect2(W * .5 - 62 * u, 22 * u, 124 * u, 30 * u), Color(it.c, .95))
 				tx(Vector2(W * .5, 37 * u), "إعادة", 17 * u, ink(it.c))
@@ -150,6 +151,20 @@ func goal(u: float, W: float, H: float, i: float) -> void:
 			tx(Vector2(x + w - 76 * u, y + 23 * u), it.n, 21 * u, Color.WHITE, 1)
 			tx(Vector2(x + w - 76 * u, y + 48 * u), it.sub, 13 * u, Color(1, 1, 1, .78), 1, false)
 			tx(Vector2(x + 52 * u, y + 33 * u), it.s, 27 * u, YEL)
+func card(u: float, W: float, H: float, i: float) -> void: # إنذار أو طرد
+	var w := 300 * u
+	var x := W * .5 - w * .5
+	var y := H - 88 * u
+	var c := Color("#e0261c") if it.red else Color("#ffc91f")
+	slab(Rect2(x, y, w * i, 60 * u), Color(.02, .05, .06, .93))
+	if i < .7: return
+	var q := out((t - .25) / .3)
+	draw_set_transform(Vector2(x + 34 * u, y + 30 * u - (1.0 - q) * 30 * u), .14, Vector2(q, q))
+	draw_rect(Rect2(-15 * u, -22 * u, 30 * u, 44 * u), c)
+	draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+	draw_texture_rect(M.crests[it.i], Rect2(x + w - 52 * u, y + 8 * u, 44 * u, 44 * u), false)
+	tx(Vector2(x + w - 64 * u, y + 21 * u), it.n, 18 * u, Color.WHITE, 1)
+	tx(Vector2(x + w - 64 * u, y + 44 * u), it.sub, 14 * u, c.lightened(.25), 1)
 func sub(u: float, W: float, H: float, i: float) -> void:
 	var w := 330 * u
 	var x := W * .5 - w * .5

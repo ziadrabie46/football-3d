@@ -81,6 +81,8 @@ class Pl extends RefCounted:
 	var tc = 0
 	var hit = 0
 	var tAlt = 0
+	var gr := 0.0 # قرّب ياخد الكورة قد إيه في الالتحام
+	var brk := 0.0 # الالتحام بيبطّأه
 	func _init(d):
 		for k in d: set(k, d[k])
 
@@ -156,6 +158,7 @@ var wall: Array = []
 var lines: Array = []
 var strict := 1.0
 var hum: Array = [] # لما يبقى فيه اتنين بيلعبوا
+var scn = null # مشهد الحكم والكورة واقفة
 var lock = null # وضع النجم: التحكم ثابت في لاعب واحد
 const REG := ["ctrl", "inp", "tac", "buf", "swT", "lo", "pp"]
 func cx(t_: int) -> void:
@@ -680,7 +683,7 @@ func autoRestart():
 
 func vmax(p, spr):
 	if p.has_meta("inj"): return 2.9
-	return (((((3.6 + (p.pac * 0.0155)) * (1.49 if spr else 1)) * (1.14 if ((p.burst > 0) and spr) else 1)) * (0.8 if (p.close > 0) else 1)) * (0.86 + (0.14 * p.stam))) * ((0.985 + ((q(p.t) - 1) * 0.42)) if o.ai[p.t] else 1)
+	return (((((3.6 + (p.pac * 0.0155)) * (1.49 if spr else 1)) * (1.14 if ((p.burst > 0) and spr) else 1)) * (0.8 if (p.close > 0) else 1) * (1.0 - p.brk)) * (0.86 + (0.14 * p.stam))) * ((0.985 + ((q(p.t) - 1) * 0.42)) if o.ai[p.t] else 1)
 
 func go(p, x, z, spr, dt, full = null):
 	var dx = x - p.x
@@ -1930,8 +1933,9 @@ func userMove(p, dt):
 			dx_5 = dx_5 / float(D_7)
 			dz_6 = dz_6 / float(D_7)
 			if st:
-				dx_5 = (dx_5 * 0.28) + ((i.x / float(m)) * 0.72)
-				dz_6 = (dz_6 * 0.28) + ((i.z / float(m)) * 0.72)
+				var kz = 0.6 if p.gr > 0.04 else (0.45 if D_7 < 3.0 else 0.28) # قريب منه: يلزق فيه أكتر
+				dx_5 = (dx_5 * kz) + ((i.x / float(m)) * (1 - kz))
+				dz_6 = (dz_6 * kz) + ((i.z / float(m)) * (1 - kz))
 				var l = Vector2(dx_5, dz_6).length() if Vector2(dx_5, dz_6).length() else 1
 				dx_5 = dx_5 / float(l)
 				dz_6 = dz_6 / float(l)
@@ -1940,13 +1944,6 @@ func userMove(p, dt):
 				acc(p, (dx_5 * v), (dz_6 * v), dt)
 			else:
 				stop(p, dt)
-			if (((o_ and (o_.role != "GK")) and idle(p)) and (p.pkT <= 0)) and (p.cd <= 0):
-				var B = Vector2((b_.x - p.x), (b_.z - p.z)).length()
-				var dA = absf(wrapa((atan2((b_.x - p.x), (b_.z - p.z)) - p.a)))
-				if (B < 1.45) and (dA < 1.1):
-					set_st(p, ST.POKE)
-					p.poke = 1
-					p.pkT = 0.8
 			return
 	if not st:
 		if o_ == p:
@@ -2199,6 +2196,13 @@ func recvOK(p):
 # الواقف بالكورة والخصم لازق فيه بيخسرها: الضغط بيزيد مع الوقت
 var still := 0.0
 var still_o = null
+func relax(dt): # أثر الالتحام بيروح لما يبعدوا
+	var o_ = owner
+	for p in P:
+		if p.brk > 0: p.brk = maxf(0.0, p.brk - dt * 0.9)
+		if p.gr > 0 and (not o_ or p.t == o_.t or not idle(p) or Vector2(p.x - o_.x, p.z - o_.z).length() > 1.7): p.gr = maxf(0.0, p.gr - dt * (0.6 if o_ and p.t != o_.t else 4.0))
+		if p.st == 0 and p.ex != 0: p.ex = move_toward(p.ex, 0.0, dt * 3.0)
+
 func duels(dt):
 	var o_ = owner
 	var b_ = b
@@ -2228,7 +2232,7 @@ func duels(dt):
 			if R() < ok:
 				steal(p, o_, clr)
 			else:
-				if R() < (0.6 if beh else 0.32) * strict:
+				if R() < (0.42 if beh else 0.15) * strict:
 					foul(p, o_)
 				else:
 					p.vx *= 0.5
@@ -2236,24 +2240,62 @@ func duels(dt):
 					p.pkT = 0.55
 					emit("miss", {"p": p})
 			return
-		if D > 1.35 and D < 2.7 and o_.sp > 4.4 and idle(p) and p.role != "GK" and p.sp > 3.6 and not (p.t == u and p == ctrl) and o_.ev <= 0 and R() < (1.1 if p.yel == 0 else 0.25) * dt: # زحلقة من المدافع
+		if D > 1.35 and D < 2.7 and o_.sp > 4.4 and idle(p) and p.role != "GK" and p.sp > 3.6 and not (p.t == u and p == ctrl) and o_.ev <= 0 and R() < (0.5 if p.yel == 0 else 0.1) * dt: # زحلقة من المدافع
 			p.vx = (b_.x + o_.vx * 0.3) - p.x
 			p.vz = (b_.z + o_.vz * 0.3) - p.z
 			slide(p)
 			continue
-		if (not idle(p)) or (D > 1.05 + prs * .22):
+		var D2 = Vector2(o_.x - p.x, o_.z - p.z).length()
+		if (not idle(p)) or (D > 1.15 + prs * .22 and D2 > 1.4):
 			continue
-		var cv_1 = cover(p, o_)
-		var gap_2 = Vector2((b_.x - o_.x), (b_.z - o_.z)).length()
-		var user = (not o.ai[p.t]) and (p == ctrl)
-		var rate_ = (((((((1 - (cv_1 * 0.8)) if (cv_1 > 0.3) else (1.25 if (cv_1 < -0.2) else 1)) * (1 + clampf(((gap_2 - 1) * 1.1), 0, 1.4))) * (0.12 if (o_.ev > 0) else 1)) * (4 if (p.role == "GK") else (0.2 if user else (1.2 if (o_.t == u) else 1.15)))) * (pow(q(p.t), 2) if o.ai[p.t] else 0.9)) * (0.45 + (p.def / 130.0))) * (1.35 - ((o_.phy + o_.pac) / 290.0))
-		if o.ai[p.t]: rate_ = rate_ * (1.0 + prs * 1.1) + prs * .22
-		if R() < (rate_ * dt):
-			if R() < 0.4 * strict:
-				return foul(p, o_)
-			set_st(p, ST.POKE)
-			p.poke = 0
-			return steal(p, o_)
+		if grapple(p, o_, D, prs, dt): return
+
+func grapple(p, o_, D, prs, dt) -> bool: # التحام كتف في كتف: اللي يفضل لازق وأقوى ياخد الكورة
+	var b_ = b
+	var cv = cover(p, o_)
+	var gap = Vector2(b_.x - o_.x, b_.z - o_.z).length()
+	var user = (not o.ai[p.t]) and (p == ctrl)
+	var side = (0.65 if cv > 0.3 else (1.2 if cv < -0.2 else 1.0)) * (1.0 + clampf((gap - 0.9) * 0.9, 0, 1.2)) # من ورا أصعب، ولو الكورة بعدت عنه أسهل
+	var strg = clampf(1.0 + ((p.phy + p.def) - (o_.phy + o_.ctl)) * 0.008, 0.6, 1.5)
+	var rate_ = side * strg * (0.12 if o_.ev > 0 else 1.0) * (0.6 if o_.st == ST.SHIELD else 1.0)
+	if p.role == "GK": rate_ *= 4.0
+	elif user: rate_ *= 2.7 if inp.run else (0.9 if inp.jock else 0.35)
+	elif o.ai[p.t]: rate_ = rate_ * 2.6 * pow(q(p.t), 2) * (1.0 + prs * 1.1) + prs * .22
+	else: rate_ *= 2.0
+	var was = p.gr
+	p.gr = p.gr + rate_ * dt * (0.6 + R() * 0.8)
+	if p.st == 0 and D < 1.5 and p.role != "GK":
+		var sd_ = signf((o_.x - p.x) * cos(p.a) - (o_.z - p.z) * sin(p.a))
+		p.ex = move_toward(p.ex, (sd_ if sd_ else 1.0) * clampf(0.35 + p.gr, 0.0, 1.0), dt * 6.0)
+		if o_.st == 0:
+			var s2 = signf((p.x - o_.x) * cos(o_.a) - (p.z - o_.z) * sin(o_.a))
+			o_.ex = move_toward(o_.ex, (s2 if s2 else 1.0) * clampf(0.25 + p.gr * 0.8, 0.0, 1.0), dt * 6.0)
+		if not (o_.ev > 0): o_.brk = maxf(o_.brk, minf(0.42, 0.14 + p.gr * 0.3))
+	if user and inp.run and o.ai[o_.t] and p.gr > 0.06 and o_.think < 0.1 and R() < 0.9: o_.think = 0.1 # مزنوق، مش عارف يمرر براحته
+	if was < 0.3 and p.gr >= 0.3 and user: emit("bump", {"p": o_, "v": 3.0, "soft": 1})
+	if p.gr > 0.25 and not tr and R() < dt * clampf(0.16 + ((o_.phy + o_.ctl) - (p.phy + p.def)) * 0.006, 0.03, 0.5): # قاومه وزقّه
+		p.gr = 0.0
+		p.cd = 0.45
+		set_st(p, ST.STUM, (-1 if R() < 0.5 else 1))
+		emit("bump", {"p": p, "v": 4.0})
+		return false
+	if not tr and p.role != "GK" and R() < dt * (0.5 if cv > 0.3 else 0.16) * strict * (0.3 if p.yel else 1.0):
+		p.gr = 0.0
+		foul(p, o_)
+		return true
+	if p.gr >= 1.0:
+		p.gr = 0.0
+		set_st(p, ST.POKE)
+		p.poke = 0
+		steal(p, o_)
+		return true
+	return false
+func grips(t_: int) -> Array: # [التحام لاعبي، أخطر ضغط عليّا] للدايرة اللي على الشاشة
+	var c = ctrl if hum.is_empty() or t_ == u else hum[t_].ctrl
+	var g := 0.0
+	if owner:
+		for p in P: if p.t != owner.t and p.gr > g: g = p.gr
+	return [c.gr if c and owner and owner.t != c.t else 0.0, g if c and owner == c else 0.0]
 
 func steal(p, o_, clr = null):
 	var b_ = b
@@ -2276,7 +2318,7 @@ func steal(p, o_, clr = null):
 		predict()
 		emit("kick", {"v": 15, "p": p, "n": "clear"})
 	else:
-		if R() < 0.68:
+		if R() < (0.88 if p == ctrl and not o.ai[p.t] else 0.68):
 			last = p
 			gain(p)
 		else:
@@ -2337,27 +2379,155 @@ func whistle_foul(p, tm, hard, box, x, z):
 	if tr:
 		pass
 	else:
-		if (hard and (R() < 0.45 * strict)) or (R() < 0.13 * strict):
+		if (hard and (R() < 0.62 * strict)) or (R() < 0.24 * strict * (0.4 if p.yel else 1.0)):
 			card = true
 			p.yel += 1
 			T[p.t].st.yel += 1
-			var red = (p.yel > 1) if (p.yel > 1) else ((R() < 0.06) if hard else hard)
+			var red = (p.yel > 1) if (p.yel > 1) else ((R() < 0.12) if hard else false)
 			emit("card", {"p": p, "red": red})
 			cards.append({"p": p.p, "t": p.t, "red": red, "m": minute()})
 			if red:
 				T[p.t].st.red += 1
-				p.out = true
-				p.x = 999
-				if ctrl == p:
-					ctrl = null
 	ref.go = [x - d * 2.2, z + (2.0 if z < 0 else -2.0)]
 	sig(23 if card else (25 if box else 21), 2.6 if card else 2.0, 1 if card and cards[-1].red else 0)
-	ref.a = atan2(d, 0.0) if not card else atan2(p.x - ref.x if not p.out else d, p.z - ref.z)
+	ref.a = atan2(d, 0.0) if not card else atan2(p.x - ref.x, p.z - ref.z)
 	if box:
 		dead("pen", tm, (d * (PL - 11)), 0, (3.0 if card else 2.2))
 	else:
 		dead("free", tm, clampf(x, -PL + 1, PL - 1), clampf(z, -PW + 1, PW - 1), (2.8 if card else 1.6))
+	if not tr and phase == "dead":
+		if card: scnGo("red" if cards[-1].red else "yellow", p, tm, x, z, p.yel > 1 and cards[-1].red)
+		elif box: scnGo("pen", p, tm, x, z)
+		elif (hard or R() < 0.42) and absf(x) < PL - 3: scnGo("talk", p, tm, x, z)
 	exc = maxf(exc, (1 if box else 0.5))
+
+# ---------- مشهد الحكم: صفارة، كارت، اعتراض ----------
+func scnGo(k: String, p, tm: int, x: float, z: float, second := false) -> void:
+	var e: float = T[tm].dir
+	var s := -1.0 if z > 0 else 1.0
+	var c := Vector2(clampf(x, -PL + 7, PL - 7), clampf(z + s * 3.0, -PW + 4, PW - 4))
+	var v = null # اللي اتضرب
+	for q_ in P: if q_.t == tm and q_.st == ST.FALL and not q_.out: v = q_
+	var act := {p: [c.x + e * 1.75, c.y]}
+	var near_ := func(t_: int, n: int) -> Array:
+		var l: Array = P.filter(func(q_): return q_.t == t_ and q_ != p and q_ != v and not q_.out and q_.role != "GK" and not q_.has_meta("inj"))
+		l.sort_custom(func(a, b_): return Vector2(a.x - c.x, a.z - c.y).length() < Vector2(b_.x - c.x, b_.z - c.y).length())
+		return l.slice(0, n)
+	var ms: Array = near_.call(p.t, {"talk": 1, "yellow": 2, "red": 3, "pen": 3}[k])
+	var spot := [[1.55, 1.35], [0.45, -1.75], [2.7, 0.9]]
+	for i in ms.size(): act[ms[i]] = [c.x + e * spot[i][0], c.y + s * spot[i][1]]
+	var fr: Array = near_.call(tm, 0 if k == "talk" else 1) # زميل المضروب بيطلب الكارت
+	for q_ in fr: act[q_] = [c.x - e * 1.5, c.y + s * 1.5]
+	var sec: float = {"talk": 3.4, "yellow": 6.6, "red": 9.6, "pen": 5.6}[k] + (2.2 if second else 0.0)
+	scn = {"k": k, "p": p, "v": v, "ms": ms, "fr": fr, "act": act, "x": c.x, "z": c.y, "e": e, "s": s, "t": 0.0, "T": sec, "second": second}
+	for q_ in act: # البعيد بيقرّب برّه الكادر، علشان المشهد ميطولش
+		var g := Vector2(act[q_][0], act[q_][1])
+		var h := Vector2(q_.x, q_.z)
+		if q_ != p and h.distance_to(g) > 11.0:
+			h = g + (h - g).normalized() * 11.0
+			q_.x = h.x
+			q_.z = h.y
+	var rp := Vector2(ref.x, ref.z)
+	var far := 4.5 if k == "talk" else 8.0
+	if rp.distance_to(c) > far:
+		rp = c + (rp - c).normalized() * far
+		ref.x = rp.x
+		ref.z = rp.y
+	dT = sec
+	emit("scene", {"k2": k, "p": p, "v": v, "ms": ms, "x": c.x, "z": c.y, "e": e, "s": s, "T": sec, "second": second})
+func scnSet(p, st_: int, ex_ = 0) -> void:
+	if p.st != st_: set_st(p, st_, ex_)
+func scnStep(dt) -> void:
+	var S: Dictionary = scn
+	S.t += dt
+	var t_: float = S.t
+	var red: bool = S.k == "red"
+	var off_ := 99.0 # امتى المطرود يمشي
+	if red: off_ = 8.4 if S.second else 6.2
+	for q_ in S.act:
+		if q_.st in [ST.FALL, ST.SLIDE, ST.POKE, ST.STUM] and q_.sT < (1.5 if q_.st == ST.FALL else 0.6) and t_ < 1.6:
+			stop(q_, dt)
+			continue
+		var g: Array = S.act[q_]
+		var me: bool = q_ == S.p
+		if me and t_ > off_: # ماشي لبرّه راسه في الأرض
+			scnSet(q_, 8)
+			var w := Vector2(S.e * 0.75, -S.s).normalized() * 1.5
+			q_.vx = lerpf(q_.vx, w.x, minf(1, dt * 4))
+			q_.vz = lerpf(q_.vz, w.y, minf(1, dt * 4))
+			turn(q_, atan2(w.x, w.y), dt, 6)
+			continue
+		var D := Vector2(g[0] - q_.x, g[1] - q_.z).length()
+		if D > 0.35 and not S.has(q_): go(q_, g[0], g[1], D > 4.0, dt, D > 2.0)
+		else:
+			S[q_] = 1
+			stop(q_, dt)
+		if D < 3.0: face(q_, S.rx if S.has("rx") else S.x, S.rz if S.has("rz") else S.z, dt)
+		if D > 2.2: scnSet(q_, 0)
+		elif me:
+			var r_ := 4.3 if S.second else 2.5 # لحظة الكارت الأخير
+			if S.k in ["talk", "pen"]: scnSet(q_, 26 if t_ < 2.0 else 27)
+			elif t_ < r_: scnSet(q_, 26)
+			elif t_ < r_ + 1.5: scnSet(q_, 29)
+			else: scnSet(q_, 27)
+		elif S.fr.has(q_): scnSet(q_, 28 if t_ < 2.6 else 0)
+		else:
+			var i_: int = S.ms.find(q_)
+			scnSet(q_, 29 if red and i_ == 2 else (27 if (i_ + int(t_ / 1.7)) % 2 == 0 else 26))
+	var v = S.v
+	if v and v.st == ST.FALL and not S.act.has(v): # ماسك رجله لحد قرب النهاية
+		if v.sT > 0.75 and t_ < S.T - 1.5: v.sT = 0.75 + 0.05 * sin(t_ * 5.0)
+func scnEnd() -> void:
+	if not scn: return
+	var S: Dictionary = scn
+	scn = null
+	for q_ in S.act: if q_.st in [0, 8, 26, 27, 28, 29]: set_st(q_, 0)
+	for q_ in P: if q_.st == ST.FALL: set_st(q_, 0)
+	ref.st = 0
+	if S.k == "red":
+		var p = S.p
+		p.out = true
+		p.x = 999
+		for h in hum: if h.get("ctrl") == p: h.ctrl = null
+		if ctrl == p: ctrl = null
+func scnRef(dt) -> void: # الحكم جوه المشهد
+	var S: Dictionary = scn
+	var r = ref
+	var t_: float = S.t
+	r.sT += dt
+	var D := Vector2(S.x - r.x, S.z - r.z).length()
+	var v := clampf(D * 2.6, 0, 7.2) if D > 0.25 else 0.0
+	r.sp += (v - r.sp) * minf(1, dt * 7)
+	if D > 0.05:
+		r.x += (S.x - r.x) / D * minf(D, r.sp * dt)
+		r.z += (S.z - r.z) / D * minf(D, r.sp * dt)
+	S.rx = r.x
+	S.rz = r.z
+	r.ph += 0 if r.sp < 0.25 else 6.283185 * dt / float(gait(r.sp).T)
+	var to := atan2(S.x - r.x, S.z - r.z) if D > 1.2 else atan2(S.p.x - r.x, S.p.z - r.z)
+	var st_ := 0
+	var ex_ := 0
+	if t_ < 0.9: st_ = 24
+	elif S.k == "talk":
+		if t_ > 1.0: st_ = 32 if t_ < 2.3 else 21
+		if t_ >= 2.3: to = atan2(S.e, 0.0)
+	elif S.k == "pen":
+		if t_ > 1.3 and t_ < 3.3:
+			st_ = 25
+			to = atan2(S.e, 0.0)
+		elif t_ >= 3.3: st_ = 32
+	elif S.second:
+		st_ = 0 if t_ < 1.7 else (33 if t_ < 2.1 else (23 if t_ < 3.7 else (33 if t_ < 4.2 else (23 if t_ < 6.6 else 32))))
+		ex_ = 1 if t_ >= 3.7 else 0
+	else:
+		st_ = 0 if t_ < 1.7 else (33 if t_ < 2.2 else (23 if t_ < 4.4 else 32))
+		ex_ = 1 if S.k == "red" else 0
+	if r.st != st_:
+		r.st = st_
+		r.sT = 0.0
+	r.ex = ex_
+	r.until = t + 0.1
+	r.a += wrapa(to - r.a) * minf(1, dt * 8)
 
 func slides():
 	var b_ = b
@@ -2857,9 +3027,11 @@ func step_(dt):
 			if absf(b.z) > (PW + 4):
 				b.vz *= 0.8
 			for p_1 in P:
-				if not p_1.out:
+				if not p_1.out and not (scn and scn.act.has(p_1)):
 					stop(p_1, dt)
+			if scn: scnStep(dt)
 			if dT <= 0:
+				scnEnd()
 				var n = next
 				if tr:
 					return train(tr)
@@ -2907,6 +3079,9 @@ func officials(dt):
 		tx = r.go[0]
 		tz = r.go[1]
 	elif phase != "dead": r.go = null
+	if scn and phase == "dead":
+		scnRef(dt)
+		return linesmen(dt)
 	if r.st and t > r.until:
 		r.st = 0
 	r.sT += dt
@@ -2920,6 +3095,8 @@ func officials(dt):
 	if not (r.st in [21, 23, 25]):
 		r.a += (wrapa(((atan2((tx - r.x), (tz - r.z)) if (r.sp > 2.5) else atan2((b_.x - r.x), (b_.z - r.z))) - r.a)) * dt) * 5
 	r.ph += 0 if (r.sp < 0.25) else ((6.283185 * dt) / float(gait(r.sp).T))
+	linesmen(dt)
+func linesmen(dt):
 	for k in 2: # مساعد على كل خط ماشي مع آخر مدافع
 		var l = lines[k]
 		var d_ := 1 - 2 * k
@@ -3075,6 +3252,7 @@ func playStep(dt):
 	ballStep(dt)
 	if phase != "play":
 		return
+	relax(dt)
 	if not owner:
 		touches()
 	else:
@@ -3217,7 +3395,7 @@ func bodies(dt):
 						set_st(wk, ST.STUM, (-1 if R() < 0.5 else 1))
 						emit("bump", {"p": wk, "v": -vn})
 						var ot = c_1 if wk == a else a
-						if owner == wk and wk.role != "GK" and ot.st != ST.SHIELD and not tr and R() < (0.5 if absf(wrapa(ot.a - wk.a)) < 0.9 else 0.26) * strict:
+						if owner == wk and wk.role != "GK" and ot.st != ST.SHIELD and not tr and R() < (0.3 if absf(wrapa(ot.a - wk.a)) < 0.9 else 0.1) * strict:
 							foul(ot, wk, absf(wrapa(ot.a - wk.a)) < 0.7 and -vn > 5.0)
 							if phase != "play": return
 							continue

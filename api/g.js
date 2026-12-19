@@ -249,7 +249,7 @@ wss.on('connection', w => {
   w.t0 = now(); w.n = null;
   w.on('error', () => {});
   w.on('message', async (d, bin) => {
-    if (bin) { const R = w.R; if (R && R.on) { const o = mate(R, w.i); if (o.w?.readyState === 1 && o.w.bufferedAmount < 2e5) o.w.send(d, { binary: true }); } return; }
+    if (bin) { const R = w.R; if (R && R.on) { const o = mate(R, w.i); if (o.w?.readyState === 1 && o.w.bufferedAmount < (d[d.length - 1] === 1 ? 2e5 : 3000)) o.w.send(d, { binary: true }); } return; }
     let b; try { b = JSON.parse(d); } catch { return; }
     try {
       if (b.a === 'auth') {
@@ -287,6 +287,7 @@ wss.on('connection', w => {
         else setTimeout(() => { if (!o.sc) done(R, w.i, p.sc); }, 8000);
       }
       else if (b.a === 'quit' && R?.on) { done(R, w.i, [0, 3], 'quit'); }
+      else if (b.a === "log" && R) console.log("NET", R.rank ? "rank" : "room", JSON.stringify(b.v).slice(0, 200));
       else if (b.a === 'ping') tx(w, { a: 'pong', t: b.t });
     } catch (e) { tx(w, { a: 'e', e: e.code || 'err' }); if (!e.code) console.error(e); }
   });

@@ -100,6 +100,10 @@ func say(ids: Array, p := 1) -> void: # المعلق: كليبات مسجّلة 
 	var now := Time.get_ticks_msec()
 	if speaking():
 		if p <= said_p: return
+		if p < 3: # يكمّل الكلمة اللي في بقه الأول
+			said_p = p
+			line_ = q
+			return
 	elif p < 1 and now - said < 2600: return
 	elif p == 1 and now - said < 900: return
 	said_p = p
