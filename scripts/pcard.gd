@@ -42,7 +42,8 @@ func _draw() -> void:
 	var z := int(w * .145)
 	while z > 11 and f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, z).x > w - 12: z -= 1
 	draw_string(f, Vector2(4, y + h * .155), s, HORIZONTAL_ALIGNMENT_CENTER, w - 8, z, Ui.INK)
-	var g := tag if tag != "" else ("%s%s" % [T[0], "  +%d" % up if up else ""])
+	var tr := D.trs(p)
+	var g := tag if tag != "" else ("%s%s" % ["★ " + tr if tr != "" else T[0], "  +%d" % up if up else ""])
 	var z2 := int(w * .1)
 	while z2 > 9 and f.get_string_size(g, HORIZONTAL_ALIGNMENT_LEFT, -1, z2).x > w - 10: z2 -= 1
 	draw_string(f, Vector2(4, y + h * .285), g, HORIZONTAL_ALIGNMENT_CENTER, w - 8, z2, Ui.MUTE)

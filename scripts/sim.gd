@@ -83,8 +83,10 @@ class Pl extends RefCounted:
 	var tAlt = 0
 	var gr := 0.0 # قرّب ياخد الكورة قد إيه في الالتحام
 	var brk := 0.0 # الالتحام بيبطّأه
+	var tr := [] # المميزات
 	func _init(d):
 		for k in d: set(k, d[k])
+	func is_(k: String) -> bool: return tr.has(k)
 
 var o = null
 var t = null
@@ -309,7 +311,7 @@ func mk(p, t_, i):
 	var s = o.sides[t_]
 	var g = func(k): return clampf(p[k], 10, 99)
 	var sl = s.slots[i]
-	return Pl.new({"p": p, "t": t_, "i": i, "role": sl[0], "bx": sl[1], "bz": sl[2], "pac": g.call("pac"), "ctl": g.call("ctl"), "sho": g.call("sho"), "pas": g.call("pas"), "def": g.call("def"), "sta": g.call("sta"), "phy": clampf((((p.def * 0.35) + (p.sta * 0.35)) + (p.ctl * 0.3)), 20, 96), "gk": g.call("gk"), "foot": (-1 if (p.foot == "L") else 1), "kf": 0, "w": null, "x": 0, "z": 0, "vx": 0, "vz": 0, "a": (-1.57 if t_ else 1.57), "ph": (R() * 6), "sp": 0, "st": 0, "sT": 0, "ex": 0, "cd": 0, "stam": 1, "yel": 0, "out": false, "think": (R() * 0.3), "ntl": (R() * 6), "hold": 0, "ev": 0, "skT": 0, "drag": 0, "pkT": 0, "burst": 0, "close": 0, "shT": 0, "sm": null})
+	return Pl.new({"p": p, "t": t_, "i": i, "role": sl[0], "bx": sl[1], "bz": sl[2], "pac": g.call("pac"), "ctl": g.call("ctl"), "sho": g.call("sho"), "pas": g.call("pas"), "def": g.call("def"), "sta": g.call("sta"), "phy": clampf((((p.def * 0.35) + (p.sta * 0.35)) + (p.ctl * 0.3)), 20, 96), "gk": g.call("gk"), "foot": (-1 if (p.foot == "L") else 1), "kf": 0, "w": null, "x": 0, "z": 0, "vx": 0, "vz": 0, "a": (-1.57 if t_ else 1.57), "ph": (R() * 6), "sp": 0, "st": 0, "sT": 0, "ex": 0, "cd": 0, "stam": 1, "yel": 0, "out": false, "think": (R() * 0.3), "ntl": (R() * 6), "hold": 0, "ev": 0, "skT": 0, "drag": 0, "pkT": 0, "burst": 0, "close": 0, "shT": 0, "sm": null, "tr": p.get("tr", [])})
 
 func team(t_):
 	return afilter(P, func(p): return ((p.t == t_) and (not p.out)), 1)
@@ -563,14 +565,15 @@ func setPiece(type, team_, x, z):
 					var s = shape(p_2, team_)
 					put.call(p_2, s[0], s[1])
 			var best = func(k_103): return (asort((afilter(mine, func(p_204): return (p_204.role != "GK"), 1)), func(a, c): return (c[k_103] - a[k_103])))[0]
-			tk = gkOf(team_) if (type == "goalkick") else (best.call("sho") if ((type == "pen") or (type == "shoot")) else (best.call("pas") if (type == "corner") else best.call(("sho" if (absf(((x * d) - PL)) < 32) else "pas"))))
+			var fkm = afind(mine, func(p_204): return p_204.is_("fk") and not p_204.out and p_204.role != "GK") if type == "free" else null
+			tk = gkOf(team_) if (type == "goalkick") else (best.call("sho") if ((type == "pen") or (type == "shoot")) else (best.call("pas") if (type == "corner") else (fkm if fkm and Vector2(d * PL - x, z).length() < 33 else best.call(("sho" if (absf(((x * d) - PL)) < 32) else "pas")))))
 			if type == "shoot":
 				var l = asort((afilter(mine, func(p_103): return (p_103.role != "GK"), 1)), func(a, c): return (c.sho - a.sho))
 				tk = l[jsmod(T[team_].pens.size(), l.size())]
 			if type == "corner":
 				var sp = [[-9, 1.5], [-6, -4], [-11, 5], [-5, 4.5], [-13, -2], [-17, 3]]
 				var s_3 = -signf(z)
-				var _l3 = (asort((afilter(mine, func(p_104): return ((p_104 != tk) and (p_104.role != "GK")), 1)), func(a, c): return (((c.phy + c.sho) - a.phy) - a.sho))).slice(0, 6)
+				var _l3 = (asort((afilter(mine, func(p_104): return ((p_104 != tk) and (p_104.role != "GK")), 1)), func(a, c): return (((c.phy + c.sho) - a.phy) - a.sho) + (60 if c.is_("head") else 0) - (60 if a.is_("head") else 0))).slice(0, 6)
 				for i in _l3.size():
 					var p_4 = _l3[i]
 					put.call(p_4, ((d * (PL + sp[i][0])) + R_.call()), ((sp[i][1] * s_3) + R_.call()))
@@ -683,7 +686,7 @@ func autoRestart():
 
 func vmax(p, spr):
 	if p.has_meta("inj"): return 2.9
-	return (((((3.6 + (p.pac * 0.0155)) * (1.49 if spr else 1)) * (1.14 if ((p.burst > 0) and spr) else 1)) * (0.8 if (p.close > 0) else 1) * (1.0 - p.brk)) * (0.86 + (0.14 * p.stam))) * ((0.985 + ((q(p.t) - 1) * 0.42)) if o.ai[p.t] else 1)
+	return (((((3.6 + (p.pac * 0.0155)) * (1.49 if spr else 1)) * ((1.2 if p.is_("fast") else 1.14) if ((p.burst > 0) and spr) else 1)) * (1.05 if spr and p.is_("fast") else 1.0) * (0.8 if (p.close > 0) else 1) * (1.0 - p.brk)) * (0.86 + (0.14 * p.stam))) * ((0.985 + ((q(p.t) - 1) * 0.42)) if o.ai[p.t] else 1)
 
 func go(p, x, z, spr, dt, full = null):
 	var dx = x - p.x
@@ -713,7 +716,7 @@ func acc(p, vx, vz, dt):
 		set_st(p, ST.PLANT, (signf(((vx * p.vz) - (vz * p.vx))) if signf(((vx * p.vz) - (vz * p.vx))) else 1))
 		p.tp = t if (owner == p) else -9
 	var pl = p.st == ST.PLANT
-	var A = (((14.5 if me else 10) * (2 if pl else (1.3 if ((cs < 0.6) or (want < sp0)) else (1.28 - (sp0 * 0.07))))) * (0.85 + (p.phy * 0.002))) * (0.88 if wet else 1.0) * dt
+	var A = (((14.5 if me else 10) * (2 if pl else (1.3 if ((cs < 0.6) or (want < sp0)) else (1.28 - (sp0 * 0.07))))) * (0.85 + (p.phy * 0.002))) * (0.88 if wet else 1.0) * (1.12 if p.is_("fast") else 1.0) * dt
 	var k = (A / float(D)) if (D > A) else 1
 	p.vx += dx * k
 	p.vz += dz * k
@@ -735,7 +738,7 @@ func reach(p):
 	var n = pred.size()
 	for i in int(n):
 		var b_ = pred[i]
-		if (b_.y < (1 if ((p == recv) and ((T[p.t].dir * b.x) < (PL - 22))) else 1.9)) and (Vector2((b_.x - p.x), (b_.z - p.z)).length() < (((v * i) * 0.1) + 0.6)):
+		if (b_.y < (2.3 if p.is_("head") and Vector2(T[p.t].dir * PL - b_.x, b_.z).length() < 16 else 1 if ((p == recv) and ((T[p.t].dir * b.x) < (PL - 22))) else 1.9)) and (Vector2((b_.x - p.x), (b_.z - p.z)).length() < (((v * i) * 0.1) + 0.6)):
 			return [b_.x, b_.z, (i * 0.1)]
 	var b_1 = pred[(n - 1)] if pred[(n - 1)] else b
 	return [b_1.x, b_1.z, (3 + (Vector2((b_1.x - p.x), (b_1.z - p.z)).length() / float(v)))]
@@ -884,7 +887,7 @@ func kick(p, vx, vy, vz, anim = ST.KICK):
 	prevLast = last
 	last = p
 	p.cd = 0.4
-	set_st(p, (ST.THROW if (ty == "throw") else anim), (1 if (ty == "throw") else (((p.kf if p.kf else p.foot) * ((p.kk if p.kk else 0) + clampf((Vector3(vx, vy, vz).length() / 28.0), 0.2, 0.95))) if (anim == ST.KICK) else 0)))
+	set_st(p, (ST.THROW if (ty == "throw") else anim), (1 if (ty == "throw") else (((p.kf if p.kf else p.foot) * ((p.kk if p.kk else 0) + clampf((Vector3(vx, vy, vz).length() / 28.0), 0.2, 0.95))) if (anim == ST.KICK) else (1.0 if anim == ST.HEAD and p.is_("head") else 0.0))))
 	kt = t
 	predict()
 	emit("kick", {"v": Vector3(vx, vy, vz).length(), "p": p, "n": ("head" if (anim == ST.HEAD) else ("shot" if (p.kk == 1) else "pass"))})
@@ -945,13 +948,14 @@ func passTo(p, q_, lead = 0, sa = null, k = 1, fast = 0):
 	var D_1 = Vector2((tx - b_.x), (tz - b_.z)).length() if Vector2((tx - b_.x), (tz - b_.z)).length() else 1
 	var ta = atan2((tx - b_.x), (tz - b_.z))
 	var back = clampf(((absf(wrapa((ta - p.a))) - 1.1) / 1.6), 0, 1)
-	var a = (ta if (sa == null) else (sa + (wrapa((ta - sa)) * k))) + err(p, p.pas, (0.13 * (1 + (back * 0.9))))
+	var a = (ta if (sa == null) else (sa + (wrapa((ta - sa)) * k))) + err(p, p.pas, (0.13 * (1 + (back * 0.9)) * (0.45 if p.is_("pass") else 1.0)))
 	v = clampf((rollV(D_1, va) * (1 + err(p, p.pas, 0.07))), 7, 28)
 	kick(p, (sin(a) * v), 0, (cos(a) * v))
 	recv = q_
 	rT = 0
 	T[p.t].st.passes += 1
 	passBy = p
+	if p.is_("pass") and D_1 > 17 and R() < 0.5: emit("tr", {"p": p, "n": "pass"})
 	if (p.t == u) and (cfg.auto or (p == ctrl)):
 		ctrl = q_
 
@@ -963,14 +967,15 @@ func lobTo(p, x, z, q_, slow = 1):
 	var D = Vector2((x - b_.x), (z - b_.z)).length()
 	var thr = (phase == "restart") and (rs.type == "throw")
 	var T_ = clampf((D / 12.0), 0.5, 1.2) if thr else clampf(((D / 16.5) * slow), 0.85, 2.9)
-	var e = err(p, p.pas, (1 + (D * 0.055)))
+	var hk = 0.4 if p.is_("cross") else (0.65 if p.is_("pass") else 1.0)
+	var e = err(p, p.pas, (1 + (D * 0.055)) * hk)
 	if thr:
 		b_.y = 2
 	if not q_:
 		var l = asort((afilter(team(p.t), func(m): return ((m != p) and (m.role != "GK")), 1)), func(a, c): return (Vector2((a.x - x), (a.z - z)).length() - Vector2((c.x - x), (c.z - z)).length()))
 		q_ = l[0] if l.size() else null
 	var top = 0 if thr else -1.2
-	var v = flight((x + e), 0.9, (z + err(p, p.pas, (1 + (D * 0.055)))), T_, 0, top)
+	var v = flight((x + e), 0.9, (z + err(p, p.pas, (1 + (D * 0.055)) * hk)), T_, 0, top)
 	kick(p, v.x, v.y, v.z)
 	b_.top = top
 	predict()
@@ -988,8 +993,8 @@ func fkick(tz: float, ty: float, sag: float, pow_: float): # sag: أقصى ان�
 		var b_ = b
 		var d = T[p.t].dir
 		var pen_: bool = rs.type in ["pen", "shoot"]
-		var z_ = tz + err(p, p.sho, 0.55 if pen_ else 1.3)
-		var y_ = clampf(ty + err(p, p.sho, 0.4 if pen_ else 0.75), 0.14, 5.0)
+		var z_ = tz + err(p, p.sho, 0.55 if pen_ else (0.5 if p.is_("fk") else 1.3))
+		var y_ = clampf(ty + err(p, p.sho, 0.4 if pen_ else (0.35 if p.is_("fk") else 0.75)), 0.14, 5.0)
 		var D = Vector2(d * PL - b_.x, z_ - b_.z).length()
 		var sp = 19.0 + pow_ * 9.0
 		var T_ = D / sp
@@ -1054,6 +1059,17 @@ func doShot(p, aimZ, pow, head = null, type = "", side = 0):
 	if volley:
 		sp += 2.5
 		e *= 1.35
+	if head:
+		if p.is_("head"):
+			sp += 3.5
+			e *= 0.5
+	else:
+		if p.is_("power") and not chip:
+			sp += 1.2 if type != "curl" else 0.6
+			if D > 17: e *= 0.8
+		if p.is_("curl") and type == "curl": e *= 0.6
+		if p.is_("finish") and D < 17: e *= 0.62
+		if was_fk and not pen and p.is_("fk"): e *= 0.55
 	var T_ = clampf((D / 12.5), 0.75, 1.75) if chip else (D / float(sp))
 	var far = 1 + (D * 0.05)
 	var ez = err(p, p.sho, (((4.4 * far) * e) * (0.5 if chip else 1)))
@@ -1180,12 +1196,13 @@ func skill(kind = null, who = null):
 	p.vz *= slow
 	p.skT = 0.95
 	p.ev = 0.62
-	p.stam = maxf(0.1, (p.stam - 0.014))
+	p.stam = maxf(0.1, (p.stam - (0.006 if p.is_("drib") else 0.014)))
 	set_st(p, ST.SKILL, {"step": (-s * 2), "drag": 0, "spin": 3, "elas": (s * 4)}[kind])
 	if front:
 		var lunge = (op.st == ST.POKE) or (Vector2((op.vx - p.vx), (op.vz - p.vz)).length() > 3.5)
-		var ok = clampf((((0.38 + ((p.ctl - op.def) * 0.008)) + (0.25 if lunge else 0)) + (0.12 if ((kind == "spin") and (od < 1.3)) else 0)), 0.12, 0.88)
+		var ok = clampf((((0.38 + ((p.ctl - op.def) * 0.008)) + (0.25 if lunge else 0)) + (0.12 if ((kind == "spin") and (od < 1.3)) else 0)) + (0.2 if p.is_("drib") else 0.0) - (0.12 if op.is_("wall") else 0.0), 0.12, 0.92)
 		if R() < ok:
+			if p.is_("drib"): emit("tr", {"p": p, "n": "drib"})
 			op.cd = 0.7
 			if idle(op):
 				set_st(op, ST.STUM, -s)
@@ -1440,11 +1457,12 @@ func pickMate(p, a, cone, want, f = func(): return 0):
 func special(p, kind, pow, type, side, a, d):
 	var b_ = b
 	var lane_ = func(q_): return (maxf(0, (2 - lane(b_, q_, p.t))) * 2)
-	var fw = func(m): return (-2 if (m.role == "FW") else 0)
+	var fw = func(m): return (-2 if (m.role == "FW") else 0) - (1.5 if m.is_("fast") else 0.0)
+	var hd_ = func(m): return -3.0 if m.is_("head") and m.x * d > PL - 24 else 0.0
 	var q_ = null
 	if kind == "pass":
 		if type == "lob":
-			q_ = pickMate(p, a, 1.1, 22)
+			q_ = pickMate(p, a, 1.1, 22, hd_)
 			if q_:
 				lobTo(p, ((q_.x + q_.vx) + (d * 2)), (q_.z + q_.vz), q_)
 			else:
@@ -1636,20 +1654,23 @@ func ownerAI(p, dt):
 		p.think = (0.2 + (R() * 0.2)) / float(q_)
 		var ang = absf(p.z) / float((absf((gx - p.x)) + 0.1))
 		var ln = lane(b_, {"x": gx, "z": 0}, p.t)
-		var ws = ((((0.98 if (gd < 12) else (0.82 if (gd < 19) else (0.52 if (gd < 25) else 0.2))) * maxf(1, q_)) * (1.25 if (ln > 1) else 0.6)) * (0.6 + (p.sho / 150.0))) if ((gd < 29) and (ang < 1.7)) else 0
+		var ws = ((((0.98 if (gd < 12) else (0.82 if (gd < 19) else (0.52 if (gd < 25) else 0.2))) * maxf(1, q_)) * (1.25 if (ln > 1) else 0.6)) * (0.6 + (p.sho / 150.0))) * (1.7 if p.is_("power") and gd > 18 else 1.0) if ((gd < 29) and (ang < 1.7)) else 0
 		if R() < ws:
 			var gk = gkOf((1 - p.t))
 			var sd = -signf(gk.z) if (gk and (absf((gk.z - (p.z * 0.2))) > 0.3)) else (-1 if (R() < 0.5) else 1)
-			var ty = ("curl" if (gd > 15) else ("chip" if (gk and (absf(gk.x) < (PL - 4.5))) else "low")) if (R() < 0.3) else ""
+			var ty = ("curl" if (gd > 15) else ("chip" if (gk and (absf(gk.x) < (PL - 4.5))) else "low")) if (R() < (0.65 if p.is_("curl") and gd > 14 else 0.3)) else ""
+			if p.is_("power") and gd > 18 and R() < 0.6: ty = "power"
 			var az = sd * (1.5 + (R() * 1.9))
 			var pw = (0.28 + (R() * 0.42)) + (0.12 if (gd > 18) else 0)
 			return wind(p, func(): return doShot(p, az, pw, false, ty, ((sd * d) if (ty == "curl") else 0)), 0.19, 1)
-		if (((od < 2.2) and (p.sp > 2)) and (p.skT <= 0)) and (R() < ((0.2 * q_) * (1.6 if (p.role == "FW") else 1))):
+		if (((od < 2.2) and (p.sp > 2)) and (p.skT <= 0)) and (R() < ((0.2 * q_) * (1.6 if (p.role == "FW") else 1) * (1.9 if p.is_("drib") else 1.0))):
 			var w = wrapa((atan2((op.x - p.x), (op.z - p.z)) - p.a))
 			if (absf(w) < 1.5) and skill("", p):
 				return
 		var wing = (absf(p.z) > 17) and ((p.x * d) > 34)
-		if wing and (R() < 0.4):
+		if wing and (R() < (0.6 if p.is_("cross") else 0.4)):
+			var hm = afind(team(p.t), func(m): return m != p and m.is_("head") and m.x * d > PL - 22 and absf(m.z) < 14)
+			if hm: return wind(p, func(): return lobTo(p, clampf(hm.x * d + 2.0, PL - 13, PL - 6) * d, hm.z * 0.7, hm), 0.16, 2)
 			return wind(p, func(): return lobTo(p, (d * (PL - 8)), ((-signf(p.z) * R()) * 3), null), 0.16, 2)
 		var c_1 = bestPass(p, false)
 		if c_1 and (((od < 3) and (R() < ((0.42 * q_) + (ps * 0.16)))) or (((p.hold > 0.9) and (ps > 1)) and (R() < (0.1 + (ps * 0.13))))):
@@ -1842,6 +1863,9 @@ func fieldAI(p, dt):
 		face(p, b_.x, b_.z, dt)
 
 func userMove(p, dt):
+	if p == recv and not owner and phase == "play" and b.y > 0.9 and idle(p) and Vector2(T[p.t].dir * PL - b.x, b.z).length() < 34 and Vector2(T[p.t].dir * PL - p.x, p.z).length() < 24: # اللاعب بيطلع للعرضية لوحده
+		var h_ = reach(p)
+		if inp.x * (h_[0] - p.x) + inp.z * (h_[1] - p.z) > -0.8: return go(p, h_[0], h_[1], true, dt, true)
 	var i = inp
 	var m = minf(1, Vector2(i.x, i.z).length())
 	var b_ = b
@@ -1852,7 +1876,7 @@ func userMove(p, dt):
 		set_st(p, 0)
 	var spr = (p.stam > 0.05) if i.run else i.run
 	if spr and (p.sp > 4):
-		p.stam = maxf(0, (p.stam - ((dt * 0.034) * (1.5 - (p.sta / 110.0)))))
+		p.stam = maxf(0, (p.stam - ((dt * (0.018 if p.is_("motor") else 0.034)) * (1.5 - (p.sta / 110.0)))))
 	if (p.role == "GK") and (o_ == p):
 		if st:
 			p.a += (wrapa((atan2(i.x, i.z) - p.a)) * dt) * 5
@@ -2045,7 +2069,7 @@ func firstTouch(p):
 		dx = i.x / float(m)
 		dz = i.z / float(m)
 		v = maxf(sp * 1.06, (1.8 + (m * (5.4 if i.run else 3.3))))
-	var heavy = clampf(((((iv - 12) * 0.028) * (1.7 - (p.ctl / 100.0))) + ((blind * iv) * 0.016)), 0, 0.34)
+	var heavy = clampf(((((iv - 12) * 0.028) * (1.7 - (p.ctl / 100.0))) + ((blind * iv) * 0.016)), 0, 0.34) * (0.45 if p.is_("drib") else 1.0)
 	var e = (gauss() * heavy) * 1.4
 	var c = cos(e)
 	var s = sin(e)
@@ -2127,8 +2151,10 @@ func touches():
 		var d = Vector2((b_.x - p.x), (b_.z - p.z)).length()
 		var r = 1.1 if (p.role == "GK") else (1 if (p == recv) else (1.2 if (p.st == ST.JOCK) else (0.62 if ((recv and (recv.t != p.t)) and (sp > 6)) else 0.78)))
 		if shot and p.t != shot.p.t and p.role != "GK": r = 0.42
-		if ((d < r) and (d < bd)) and (b_.y < (2.5 if (p.role == "GK") else 2.25)):
-			bd = d
+		var air_: bool = p.is_("head") and b_.y > 1.25
+		if air_: r = maxf(r, 1.25)
+		if ((d < r) and (d * (0.55 if air_ else 1.0) < bd)) and (b_.y < (2.5 if (p.role == "GK") else (2.7 if air_ else 2.25))):
+			bd = d * (0.55 if air_ else 1.0)
 			best = p
 	if not best:
 		return
@@ -2151,7 +2177,8 @@ func touches():
 		recvOK(p_1)
 		if (offs and offs.has(p_1)) and (last.t == p_1.t):
 			return gain(p_1)
-		if gd < 15:
+		if gd < (18 if p_1.is_("head") else 15):
+			if p_1.is_("head"): emit("tr", {"p": p_1, "n": "head"})
 			var u_ = p_1.t == u
 			return doShot(p_1, ((inp.z * 3) if (u_ and (absf(inp.z) > 0.25)) else ((R() - 0.5) * 5.5)), (0.25 + (R() * 0.5)), true)
 		var a = atan2(d_2, ((R() - 0.5) * 1.6))
@@ -2228,7 +2255,7 @@ func duels(dt):
 			var Q = (pokeQ(p, o_) * ((1 - (cv * 0.75)) if (cv > 0.3) else (1.15 if (cv < -0.2) else 1))) + clampf(((gap - 0.9) * 0.45), 0, 0.5)
 			var beh = absf(wrapa((p.a - o_.a))) < 0.6
 			p.poke = 0
-			var ok = clampf((((((0.16 if man else 0.06) + (Q * (0.66 if man else 0.48))) + (((p.def - (o_.pac * 0.4)) - (o_.phy * 0.5)) * 0.006)) - (0.45 if (o_.ev > 0) else 0)) - (0.18 if ((o_.st == ST.SHIELD) and (cv > 0.3)) else 0)), 0.02, 0.95)
+			var ok = clampf((((((0.16 if man else 0.06) + (Q * (0.66 if man else 0.48))) + (((p.def - (o_.pac * 0.4)) - (o_.phy * 0.5)) * 0.006)) - (0.45 if (o_.ev > 0) else 0)) - (0.18 if ((o_.st == ST.SHIELD) and (cv > 0.3)) else 0)) + (0.14 if p.is_("wall") else 0.0), 0.02, 0.95)
 			if R() < ok:
 				steal(p, o_, clr)
 			else:
@@ -2258,6 +2285,10 @@ func grapple(p, o_, D, prs, dt) -> bool: # التحام كتف في كتف: ال
 	var side = (0.65 if cv > 0.3 else (1.2 if cv < -0.2 else 1.0)) * (1.0 + clampf((gap - 0.9) * 0.9, 0, 1.2)) # من ورا أصعب، ولو الكورة بعدت عنه أسهل
 	var strg = clampf(1.0 + ((p.phy + p.def) - (o_.phy + o_.ctl)) * 0.008, 0.6, 1.5)
 	var rate_ = side * strg * (0.12 if o_.ev > 0 else 1.0) * (0.6 if o_.st == ST.SHIELD else 1.0)
+	if p.is_("strong"): rate_ *= 1.2
+	if p.is_("wall"): rate_ *= 1.25
+	if o_.is_("strong"): rate_ *= 0.7
+	if o_.is_("drib"): rate_ *= 0.85
 	if p.role == "GK": rate_ *= 4.0
 	elif user: rate_ *= 2.7 if inp.run else (0.9 if inp.jock else 0.35)
 	elif o.ai[p.t]: rate_ = rate_ * 2.6 * pow(q(p.t), 2) * (1.0 + prs * 1.1) + prs * .22
@@ -2298,6 +2329,7 @@ func grips(t_: int) -> Array: # [التحام لاعبي، أخطر ضغط عل�
 	return [c.gr if c and owner and owner.t != c.t else 0.0, g if c and owner == c else 0.0]
 
 func steal(p, o_, clr = null):
+	if p.is_("wall"): emit("tr", {"p": p, "n": "wall"})
 	var b_ = b
 	o_.cd = 0.75
 	if o_.st == 0:
@@ -2704,7 +2736,7 @@ func dribble(o_, dt):
 	var cl = 0.7 if (o_.close > 0) else 1
 	var lo_ = (0.4 + (sp * 0.016)) * cl
 	var hi = lo_ + ((mv * (0.05 + (sp * (0.075 if (o_.burst > 0) else 0.042)))) * cl)
-	var L = lo_ + ((((hi - lo_) * 4) * w) * (1 - w))
+	var L = lo_ + ((((hi - lo_) * 4) * w) * (1 - w)) * (0.62 if o_.is_("drib") else 1.0)
 	var lat = (0.07 * mv) * cos((T2 * (u_ - 0.92)))
 	var k = 15
 	if (o_.st == ST.SKILL) and o_.sm:
@@ -2787,6 +2819,8 @@ func save(g, s):
 	var sk_ = ((q(g.t) - 1) * 0.3) if o.ai[g.t] else clampf(((1 - q((1 - g.t))) * 0.3), -0.04, 0.12)
 	var tip = (r > 1.12) if dive else dive
 	var p = clampf(((((((0.955 + ((g.gk - 78) * 0.005)) - (maxf(0, (sp - 20)) * 0.02)) - (0.13 if tip else 0)) - (0.1 if (s.d < 8) else 0)) + sk_) + ((-0.45 * clampf((((PL - absf(g.x)) - 1) / 5.0), 0, 1)) if ((s.type == "chip") and (not dive)) else ((-0.6 if dive else 0.1) if (s.type == "panenka") else 0))), 0.1, 0.97)
+	if g.is_("hands"): p = minf(0.97, p + 0.05)
+	if (s.get("fk") or s.get("fk2")) and not s.pen and s.p.is_("fk"): p -= 0.13
 	if s.get("fk") and not s.pen: p -= 0.36 * clampf((absf(b_.z) - 1.4) / 1.6, 0.0, 1.0)
 	if s.pen: p -= 0.34
 	if R() > p:
@@ -2800,6 +2834,7 @@ func save(g, s):
 	var d = T[g.t].dir
 	T[g.t].st.saves += 1
 	emit("save", {"p": g})
+	if g.is_("hands"): emit("tr", {"p": g, "n": "hands"})
 	exc = maxf(exc, 0.85)
 	last = g
 	kt = t
@@ -3248,7 +3283,7 @@ func playStep(dt):
 					fieldAI(p_1, dt)
 		if phase != "play":
 			return
-		p_1.stam = clampf((p_1.stam - (((((0.0055 * (1.45 - (p_1.sta / 125.0))) if (p_1.sp > 6.2) else (0.0008 if (p_1.sp > 3) else -0.0026)) * dt) * rate) * 2)), 0.12, 1)
+		p_1.stam = clampf((p_1.stam - ((((((0.003 if p_1.is_("motor") else 0.0055) * (1.45 - (p_1.sta / 125.0))) if (p_1.sp > 6.2) else (0.0008 if (p_1.sp > 3) else -0.0026)) * dt) * rate) * 2)), 0.12, 1)
 	ballStep(dt)
 	if phase != "play":
 		return
@@ -3300,7 +3335,7 @@ func depth(o_):
 			var D = Vector2((p.x - o_.x), (p.z - o_.z)).length()
 			if (D < 8) or (D > 34):
 				continue
-			var v = ((near((1 - o_.t), (p.x + (d * 7)), p.z))[1] + (2 if (p.role == "FW") else 0)) + (R() * 2)
+			var v = ((near((1 - o_.t), (p.x + (d * 7)), p.z))[1] + (2 if (p.role == "FW") else 0)) + (R() * 2) + (3.5 if p.is_("fast") else 0.0)
 			if v > bs:
 				bs = v
 				best = p

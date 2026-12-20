@@ -553,7 +553,7 @@ func people(v: VBoxContainer) -> VBoxContainer:
 func man(p, f: Callable, on := false, extra := "") -> Button:
 	var b := btn("", f, on, 22)
 	b.custom_minimum_size.y = 58
-	var r := row([text(num(p), 24, DARK if on else YEL, true), text(p.n, 23, DARK if on else Color.WHITE, true), text(extra if extra != "" else "%s  %d" % [role(p), Store.ovr(p)], 20, DARK if on else Color("#b9c6c9"))])
+	var r := row([text(num(p), 24, DARK if on else YEL, true), text(p.n + ("   ★ " + D.trs(p) if p.get("tr", []).size() else ""), 23, DARK if on else Color.WHITE, true), text(extra if extra != "" else "%s  %d" % [role(p), Store.ovr(p)], 20, DARK if on else Color("#b9c6c9"))])
 	r.get_child(0).custom_minimum_size.x = 46
 	r.get_child(1).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	r.get_child(1).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -1236,6 +1236,12 @@ func tip(s: String, sec := 2.0) -> void:
 	lab.tip.text = fx(s)
 	lab.tip.visible = s != ""
 	if G: G.toast = sec
+func feat(p, n: String, talk := true) -> void: # ميزة اللاعب بانت في اللعبة: اسمها جنب اسمه، والمعلق يقولها
+	if not G or not D.TR.has(n): return
+	G.trp = [p, n, t + 1.8]
+	if talk and t - G.get("trs", -9.0) > 6.0 and randf() < (.8 if n in ["head", "hands"] else .5):
+		G.trs = t
+		say("t_" + n, p, 2, 0.0)
 func nm(p) -> String: # اسم الشهرة، أو اسم العيلة
 	if not p: return ""
 	if p.has("sn"): return str(p.sn)
@@ -1314,6 +1320,12 @@ func follow(dt: float) -> void: # ينطق اسم اللي معاه الكورة
 		elif not G.ct.has("ok") and t - G.ct.at < 5.0 and G.ct.x < -4 and ax - G.ct.x > 24:
 			G.ct.ok = true
 			return say("counter", null, 2, 0.0)
+	if o and o.tr.has("fast") and o.sp > 7.6 and o.x * m.T[o.t].dir > -18:
+		G.fst = G.get("fst", 0.0) + dt
+		if G.fst > 1.0 and t - G.get("fsa", -99.0) > 14.0:
+			G.fsa = t
+			feat(o, "fast")
+	else: G.fst = 0.0
 	if snd.speaking(): return
 	var gr: Array = m.grips(0)
 	if maxf(gr[0], gr[1]) > .55 and t - G.prs > 55.0:
@@ -1457,8 +1469,14 @@ func events() -> void:
 				if G.st and e.p == m.lock and m.shot and m.shot.on: G.st.so += 1
 				G.shot = {"p": e.p, "t": t, "live": true}
 				if G.kind == "train": tip("%s من %s" % [SHN.get(e.n, "تسديدة"), nm(e.p.p)], 1.3)
-				say({"power": "power", "chip": "chip", "head": "headsh"}.get(e.n, "shot"), e.p, 2, 1.3)
+				var tk_ := ""
+				if e.n == "curl" and e.p.tr.has("curl"): tk_ = "curl"
+				elif m.shot and m.shot.get("fk2", m.shot.get("fk", 0)) and e.p.tr.has("fk"): tk_ = "fk"
+				elif e.n != "head" and e.n != "chip" and e.p.tr.has("power") and float(e.d) > 17: tk_ = "power"
+				if tk_ != "": feat(e.p, tk_, false)
+				say("t_" + tk_ if tk_ != "" and randf() < .6 else {"power": "power", "chip": "chip", "head": "headsh"}.get(e.n, "shot"), e.p, 2, 1.3)
 			"pass": tip(e.n, .9)
+			"tr": feat(e.p, str(e.n))
 			"skill":
 				if e.p == m.ctrl: tip(e.n, .8)
 				G.hot[e.p] = G.hot.get(e.p, 0) + 1
@@ -1589,6 +1607,10 @@ func scored(e: Dictionary) -> void:
 	if b < a: G.trail[1 - tm] = true
 	if not e.own and int(e.get("pi", -1)) >= 0: G.hot[m.P[e.pi]] = G.hot.get(m.P[e.pi], 0) + 3
 	var q4: Array = []
+	if key in ["goal", "goal_against", "headg", "two"] and not e.own and int(e.get("pi", -1)) >= 0:
+		var gt_: Array = m.P[e.pi].tr
+		if t - G.sd[2] < 3.0 and G.sd[1] == "head" and gt_.has("head"): key = "t_head"
+		elif G.sd[0] < 17 and G.sd[1] != "head" and gt_.has("finish") and randf() < .7: key = "t_finish"
 	if key == "own": q4 = Talk.line("own")[1].duplicate()
 	elif mine or G.kind == "duo": # جووول، اسمه، وبعدين الحكاية
 		q4 = Talk.line("goal")[1] + [loud(e.p)] + Talk.line("gt" if key == "goal" else key)[1]
@@ -2267,7 +2289,9 @@ func marks(v: PackedFloat32Array) -> void:
 	view.marks_end()
 func tag(l: Label, q: Vector3, p) -> void:
 	if view.cam.is_position_behind(q): return
+	var tp = G.get("trp")
 	l.text = ("%s  %s" % [num(p.p), nm(p.p)]).strip_edges()
+	if tp and tp[0] == p and t < tp[2]: l.text += fx("  ★ " + D.TR[tp[1]][0])
 	l.reset_size()
 	l.visible = true
 	l.position = view.cam.unproject_position(q) - hud.position - Vector2(l.size.x * .5, l.size.y)

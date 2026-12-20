@@ -540,7 +540,7 @@ func pose(st, T, ph, sp, ex, t, near):
 																		var k_23 = sin((clampf((T / 0.55), 0, 1) * PI))
 																		var n = ss(0.08, 0.22, T)
 																		J.ik = 1 - minf(1, (k_23 * 1.6))
-																		J.hop = k_23 * 0.42
+																		J.hop = k_23 * (0.42 + 0.38 * clampf(ex, 0.0, 1.0)) # ملك الهوا بينط أعلى
 																		J.px = lerpf(-0.3, 0.4, n) * minf(1, (k_23 * 2))
 																		J.hL = 0.3 * k_23
 																		J.hR = -0.1

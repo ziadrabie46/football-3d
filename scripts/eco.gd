@@ -299,6 +299,7 @@ func foe(sq) -> int: # نركّب فريق الخصم مكان نادي تاني
 	for p in q.squad:
 		p.look.sk = clampi(int(p.look.sk), 0, 5); p.look.hs = clampi(int(p.look.hs), 0, 6); p.look.hc = clampi(int(p.look.hc), 0, 5); p.look.h = clampf(p.look.h, .9, 1.1)
 		if not p.has("foot"): p.foot = "R"
+		p.tr = p.tr.filter(func(k): return k is String and D.TR.has(k)).slice(0, 3) if p.get("tr") is Array else []
 	q.be = range(11, q.squad.size())
 	D.CLUBS[o] = q
 	Store.lu.erase(str(o))
@@ -1029,6 +1030,7 @@ func scr_cards() -> void:
 			z.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			g.add_child(z)
 		s.add_child(g)
+		for q in p.get("tr", []): if D.TR.has(q): s.add_child(M.para("★ %s: %s" % [D.TR[q][0], D.TR[q][1]], 21))
 		if l.xi.has(card): s.add_child(M.para("أساسي في تشكيلتك. طلّعه منها الأول لو عايز تبيعه.", 20))
 		elif P.cards.size() > 16: s.add_child(M.btn("بيعه بـ%d عملة" % TIER[0 if P.cards[card].size() > 2 and int(P.cards[card][2]) < 0 else tier(k)][2], func(): sell(card), false, 23))
 		v.add_child(cols([pc, x]))
