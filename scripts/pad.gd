@@ -221,6 +221,6 @@ func _draw() -> void:
 				draw_rect(Rect2(q - Vector2(w * .5, 11 * u), Vector2(w, 22 * u)), Color("#ffd21f") if hot else Color(.02, .16, .1, .88))
 				txt(q, s, 13.0 * u, Color("#12301f") if hot else Color.WHITE)
 	if power >= 0:
-		var b := Rect2(size.x * .36, size.y - 26 * u, size.x * .22, 10 * u)
+		var b := Rect2(size.x * .32, size.y - 140 - 24 * u, size.x * .22, 12 * u)
 		draw_rect(b, Color(0, 0, 0, .55))
 		draw_rect(Rect2(b.position, Vector2(b.size.x * clampf(power, 0, 1), b.size.y)), Color("#ffd21f").lerp(Color("#e5391f"), clampf(power, 0, 1)))

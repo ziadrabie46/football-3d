@@ -25,7 +25,7 @@ html,body{margin:0;height:100%;background:#090f12;color:#fff;overflow:hidden;tou
 </head>
 <body>
 <canvas id="canvas" tabindex="0"></canvas>
-<div id="load"><b>الماتش بيجهز</b><div id="bar" dir="ltr"><i id="fill"></i></div><p id="msg">بنحمّل الملعب، حوالي 43 ميجا أول مرة</p></div>
+<div id="load"><b>الماتش بيجهز</b><div id="bar" dir="ltr"><i id="fill"></i></div><p id="msg">بنحمّل الملعب، حوالي 39 ميجا أول مرة</p></div>
 <script src="index.js"></script>
 <script>
 {
@@ -47,7 +47,7 @@ html,body{margin:0;height:100%;background:#090f12;color:#fff;overflow:hidden;tou
     });
   }
   async function boot() {
-    const TOTAL = 42592262; let got = 0;
+    const TOTAL = 39097354; let got = 0;
     const add = n => { got += n; const p = Math.min(100, Math.round(got / TOTAL * 100)); fill.style.width = p + '%'; if (p >= 99) msg.textContent = 'ثواني والماتش يبدأ'; };
     const text = new TextDecoder(), enc = new TextEncoder();
     const wasm = get('index.wasm', add), scripts = get('game/scripts.json', add).then(u => JSON.parse(text.decode(u)));
@@ -64,18 +64,21 @@ html,body{margin:0;height:100%;background:#090f12;color:#fff;overflow:hidden;tou
     const bin = new Uint8Array(4 + head.length + pad + at); new DataView(bin.buffer).setUint32(0, head.length + pad, true);
     bin.fill(32, 4, 4 + head.length + pad); bin.set(head, 4);
     models.order.forEach(([k], i) => bin.set(data[i], 4 + head.length + pad + files[k][0]));
-    let clubs = true ? await get('game/clubs.json', add) : null, voice = null;
-    if (!voice) voice = un64(JSON.parse(text.decode(await get('game/voice.json', add))).b64);
+    const clubs = true ? await get('game/clubs.json', add) : null;
     const code = await wasm;
     const real = window.fetch; window.fetch = (u, o) => /index\.wasm$/.test(String(u && u.url || u)) ? Promise.resolve(new Response(code, { headers: { 'Content-Type': 'application/wasm' } })) : real(u, o);
     const engine = new Engine({ args: [], canvasResizePolicy: 2, executable: 'index', experimentalVK: true, focusCanvas: true, gdextensionLibs: [], fileSizes: {} });
     await engine.init('index');
     for (const f of await scripts) engine.copyToFS('/' + f.path, enc.encode(f.text).buffer);
     engine.copyToFS('/assets/game.bin', bin.buffer);
-    engine.copyToFS('/assets/voice.bin', voice.buffer);
     if (clubs) engine.copyToFS('/assets/clubs.json', clubs.buffer);
     await engine.start({});
     window.fetch = real; load.remove();
+    // صوت المعلق بيوصل في الخلفية علشان اللعبة تفتح أسرع
+    for (let i = 0; i < 6; i++) {
+      try { const r = await fetch('game/voice.bin'); if (!r.ok) throw r.status; engine.copyToFS('/assets/voice.bin', await r.arrayBuffer()); break; }
+      catch (e) { await new Promise(f => setTimeout(f, 2500 * (i + 1))); }
+    }
   }
 }
 </script>

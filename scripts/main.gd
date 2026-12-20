@@ -230,6 +230,11 @@ func btn(s: String, f: Callable, main := false, sz := 26) -> Button:
 		for k in ["font_color", "font_hover_color", "font_pressed_color"]: b.add_theme_color_override(k, DARK)
 	b.pressed.connect(f)
 	return b
+func glass(b: Button) -> void: # زرار غامق فوق الملعب
+	for x in ["normal", "hover", "pressed"]:
+		var sb := Ui.box(Color(0, .06, .03, .72) if x != "pressed" else Color("#c8182c"), 12)
+		b.add_theme_stylebox_override(x, sb)
+	for x in ["font_color", "font_hover_color", "font_pressed_color"]: b.add_theme_color_override(x, Color.WHITE)
 func row(a: Array) -> HBoxContainer:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
@@ -974,7 +979,7 @@ func start() -> void:
 	var of := Store.form_of(o)
 	var hst: bool = kind == "net" and not net.guest
 	var m = (NetSim if kind == "net" and net.guest else Sim).new({"sides": [Store.side(u, uf), Store.side(o, of)], "ai": [false, kind != "duo" and not hst], "q": [1.0, 1.0 if kind == "net" else D.DIFF[eco.cur.diff if kind == "eco" else S.set.diff].q], "minute": 5.0 if kind == "net" else S.set.minute * 2 * spd(), "ko": kind in ["cup", "duo"] or (kind == "eco" and eco.cur.get("ko", false)) or (kind == "car" and modes.is_cup()), "wet": wet}.merged({"from": cd.from} if cd.has("from") else {}))
-	G = {"m": m, "kind": kind, "u": u, "o": o, "home": home, "K": K, "form": uf, "mode": "play", "acc": 0.0, "chg": null, "toast": 0.0, "fa": m.frame(), "fb": m.frame(), "cut": true, "scn": null, "fx": 0.0, "rec": [], "k": 0, "rp": null, "clipped": false, "done": false, "ls": "", "pt": 0, "tries": 0, "cutaway": null, "shot": null, "it": 0.0, "slow": 0.0, "sc": {}, "rs": null, "quiet": 0.0, "sq": [], "lo": null, "nt": 3.0, "ais": 58.0, "cd": cd, "fkn": cd.get("fk", 0), "fok": 0, "fw": -1.0, "fkm": kind == "fk" or cd.has("fk"), "clips": [], "hk": [], "sit": 74.0, "st": null, "fkt": 0.0, "hurt": null, "sq1": null, "out0": []}
+	G = {"m": m, "kind": kind, "u": u, "o": o, "home": home, "K": K, "form": uf, "mode": "play", "acc": 0.0, "chg": null, "toast": 0.0, "fa": m.frame(), "fb": m.frame(), "cut": true, "scn": null, "fx": 0.0, "rec": [], "k": 0, "rp": null, "clipped": false, "done": false, "ls": "", "pt": 0, "tries": 0, "cutaway": null, "shot": null, "it": 0.0, "slow": 0.0, "sc": {}, "rs": null, "quiet": 0.0, "sq": [], "lo": null, "nt": 3.0, "ais": 58.0, "cd": cd, "fkn": cd.get("fk", 0), "fok": 0, "fw": -1.0, "fkm": kind == "fk" or cd.has("fk"), "clips": [], "hk": [], "cht": 9.0, "chd": [], "hot": {}, "svs": {}, "ct": {}, "prs": -99.0, "sd": [0.0, "", -99.0], "trail": [false, false], "st": null, "fkt": 0.0, "hurt": null, "sq1": null, "out0": []}
 	if kind in ["quick", "car", "league", "cup", "duo"]: m.hurtR = .055
 	if kind == "net":
 		G.rate = 90.0 / 300.0
@@ -1142,10 +1147,12 @@ func make_hud() -> void:
 			G.cut = true
 			tip(q[1], 1.2), false, 20)
 		b.custom_minimum_size = Vector2(150, 56)
+		glass(b)
 		lab.train.add_child(b)
 	hud.add_child(lab.train)
 	lab.train.position = Vector2(20, 14)
 	lab.skip = btn("تخطّي الشرح", func(): tut_end(false), false, 22)
+	glass(lab.skip)
 	hud.add_child(lab.skip)
 	lab.skip.position = Vector2(20, 14)
 	lab.skip.visible = false
@@ -1236,9 +1243,57 @@ func nm(p) -> String: # اسم الشهرة، أو اسم العيلة
 	return " ".join(a.slice(1)) if a.size() > 1 else str(p.n)
 
 # المعلق: سطر على الشاشة وكليبات مسجّلة بصوت بشري
-func clips(a: Array, p) -> Array: return a.map(func(x): return name_clip(p) if x == "P" else x)
+func clips(a: Array, p, team := 0) -> Array: return a.map(func(x): return name_clip(p) if x == "P" else (tc(team) if x == "T" else x))
+func tc(team: int) -> String: return "T:" + str(D.CLUBS[G.u if team == 0 else G.o].get("key", ""))
+func loud(p) -> String: # اسمه بالصريخ بعد الهدف
+	var k := name_clip(p)
+	return "N" + k.substr(1) if snd.has("N" + k.substr(1)) and k.begins_with("n:") else k
+func score_clips() -> Array: # «النتيجة اتنين واحد لصالح ...»
+	var a: int = G.m.T[0].score
+	var b: int = G.m.T[1].score
+	var q: Array = Talk.line("score")[1].duplicate()
+	q.append("r%d%d" % [maxi(a, b), mini(a, b)])
+	if a != b: q += Talk.line("for")[1] + [tc(0 if a > b else 1)]
+	return q
+func chat(m) -> bool: # كلام على الماتش كله، مش على الكورة بس
+	var a: int = m.T[0].score
+	var b: int = m.T[1].score
+	var c: float = m.clock
+	var pool_ := []
+	var mn := int(round(c / 5.0)) * 5
+	if mn < 75 and mn % 15 != 0 and mn != 10: mn = -9
+	if absf(c - mn) < 1.0 and snd.has("m%d" % mn) and G.get("smn", -1) != mn:
+		G.smn = mn
+		snd.say(Talk.line("min")[1] + ["m%d" % mn] + (score_clips() if a + b > 0 or mn >= 60 else []), 1)
+		return true
+	if c > 80 and absi(a - b) <= 1: pool_ += ["final", "final", "tight"]
+	elif a == b: pool_ += ["nil"] if a == 0 else ["tight"]
+	elif absi(a - b) >= 3: pool_ += ["easy"]
+	elif c > 55: pool_ += ["behind"]
+	if absi(a - b) <= 1 and c > 30: pool_.append("tight")
+	pool_.append("crowd")
+	pool_.append("build")
+	var t0: float = m.T[0].st.poss
+	var t1: float = m.T[1].st.poss
+	if t0 + t1 > 60 and maxf(t0, t1) / (t0 + t1) > .58: pool_.append("poss")
+	var best = null
+	for p in G.hot: if best == null or G.hot[p] > G.hot[best]: best = p
+	if best and not best.out and G.hot[best] >= 4: pool_.append("hot")
+	var tir = null
+	for p in m.P: if p.role != "GK" and not p.out and p.stam < .3 and (tir == null or p.stam < tir.stam): tir = p
+	if tir: pool_.append("tired")
+	pool_ = pool_.filter(func(k): return not k in G.chd)
+	if pool_.is_empty():
+		G.chd.clear()
+		return false
+	var k: String = pool_[randi() % pool_.size()]
+	G.chd.append(k)
+	if G.chd.size() > 4: G.chd.pop_front()
+	say(k, best if k == "hot" else (tir if k == "tired" else null), 1, 0.0, 0 if t0 > t1 else 1)
+	return true
 func name_clip(p) -> String: # اللي مالوش تسجيل باسمه ليه لقب
 	if p and p.get("key", "") == "star": return "star"
+	if snd.has("n:" + nm(p)): return "n:" + nm(p)
 	if p and p.has("kid"): return "youth"
 	return "n:" + nm(p)
 func say(k: String, p = null, pr := 1, sec := 1.8, team := -1) -> void:
@@ -1246,21 +1301,34 @@ func say(k: String, p = null, pr := 1, sec := 1.8, team := -1) -> void:
 	var tt: int = p.t if p else (team if team >= 0 else 0)
 	var s := Talk.line(k, {"p": nm(p.p) if p else "", "t": D.CLUBS[G.u if tt == 0 else G.o].n})
 	if sec > 0 and s[0] != "": tip(s[0], sec)
-	snd.say(clips(s[1], p.p if p else null), pr)
+	snd.say(clips(s[1], p.p if p else null, tt), pr)
 func follow(dt: float) -> void: # ينطق اسم اللي معاه الكورة كل كام ثانية
 	var m = G.m
 	G.nt -= dt
 	var o = m.owner
-	if not o or o == G.lo or m.phase != "play": return
+	if m.phase != "play": return
+	G.cht -= dt
+	if o: # هجمة مرتدة: خدوها من ورا وجريوا بيها
+		var ax: float = o.x * m.T[o.t].dir
+		if G.ct.get("t", -1) != o.t: G.ct = {"t": o.t, "x": ax, "at": t}
+		elif not G.ct.has("ok") and t - G.ct.at < 5.0 and G.ct.x < -4 and ax - G.ct.x > 24:
+			G.ct.ok = true
+			return say("counter", null, 2, 0.0)
+	if snd.speaking(): return
+	var gr: Array = m.grips(0)
+	if maxf(gr[0], gr[1]) > .55 and t - G.prs > 55.0:
+		G.prs = t
+		return say("press", null, 1, 0.0)
+	if G.cht <= 0 and (not o or o.x * m.T[o.t].dir < 24):
+		G.cht = randf_range(5.0, 9.0)
+		if chat(m): return
+	if not o or o == G.lo: return
 	G.lo = o
-	if G.nt > 0 or snd.speaking(): return
-	G.nt = randf_range(2.2, 4.4)
-	if m.clock > G.sit and absi(m.T[0].score - m.T[1].score) <= 1:
-		G.sit += 8.0
-		return say("late_", null, 1, 0.0)
+	if G.nt > 0: return
+	G.nt = randf_range(.7, 1.8)
 	if o == m.lock and randf() < .3: return say("stars", o, 1, 0.0)
 	var near: bool = o.x * m.T[o.t].dir > 26
-	say("gk" if o.role == "GK" and randf() < .4 else ("danger" if near and randf() < .6 else "name"), o, 0, 0.0)
+	say("gk" if o.role == "GK" and randf() < .5 else ("danger" if near and randf() < .6 else "name"), o, 0, 0.0)
 func is_home(tt: int) -> bool: return (tt == 0) == G.home
 # ---------- مشهد الحكم ----------
 const ARG := ["لمست الكورة يا حكم!", "ده تمثيل!", "ولا لمسته!", "هو اللي وقع لوحده!", "كل دي قسوة؟", "بص على الإعادة!"]
@@ -1286,7 +1354,7 @@ func scene_card(red: bool, two := false) -> void:
 	e.card = 2 if red else 1
 	var p = e.p
 	show.put("card", {"red": red, "i": G.u if p.t == 0 else G.o, "n": "%s  %s" % [num(p.p), nm(p.p)], "sub": "طرد! كمّلوا ناقصين" if red and not two else ("تاني إنذار: طرد!" if red else "إنذار")}, 3.0)
-	say("red" if red else "yellow", p, 3, 0.0)
+	say("second_y" if two or (red and e.second) else ("red" if red else "yellow"), p, 3, 0.0)
 	snd.react("boo" if is_home(p.t) else "clap", .9, .3)
 func scene_tick(dt: float) -> void:
 	var e = G.scn
@@ -1303,6 +1371,12 @@ func scene_tick(dt: float) -> void:
 	if e.k2 in ["yellow", "red"]:
 		if e.u > 2.35 and not e.get("card"): scene_card(e.k2 == "red" and not two)
 		if two and e.u > 4.4 and e.card == 1: scene_card(true, true)
+	if not e.get("ten") and e.k2 == "red" and e.u > 6.4 + (2.0 if two else 0.0):
+		e.ten = true
+		say("ten", null, 2, 0.0)
+	if not e.get("arg") and e.k2 != "talk" and e.u > (3.2 if e.k2 == "pen" else 4.9):
+		e.arg = true
+		say("argue", null, 2, 0.0)
 	if not e.get("w2") and e.u > 2.9:
 		e.w2 = true
 		snd.react("boo", .7, .2)
@@ -1372,23 +1446,27 @@ func events() -> void:
 				if e.get("p") and e.p.t == 0 and S.set.snd: Input.vibrate_handheld(18)
 			"tackle":
 				if G.st and e.p == m.lock: G.st.tk += 1
-				if e.p == m.ctrl or m.R() < .4: say("tackle", e.p, 1, 1.0 if e.p == m.ctrl else 0.0)
+				if e.p == m.ctrl or m.R() < .5: say("tackle", e.p, 2, 1.0 if e.p == m.ctrl else 0.0)
 				if is_home(e.p.t): snd.react("clap", .35, .1)
 			"miss":
 				if G.st and e.p == m.lock: G.st.ms += 1
 				if e.p == m.ctrl: tip("فاتتك", .6)
 			"shot":
+				G.hot[e.p] = G.hot.get(e.p, 0) + 1
+				G.sd = [float(e.d), str(e.n), t]
 				if G.st and e.p == m.lock and m.shot and m.shot.on: G.st.so += 1
 				G.shot = {"p": e.p, "t": t, "live": true}
 				if G.kind == "train": tip("%s من %s" % [SHN.get(e.n, "تسديدة"), nm(e.p.p)], 1.3)
-				say({"power": "power", "chip": "chip"}.get(e.n, "shot"), e.p, 2, 1.3)
+				say({"power": "power", "chip": "chip", "head": "headsh"}.get(e.n, "shot"), e.p, 2, 1.3)
 			"pass": tip(e.n, .9)
 			"skill":
 				if e.p == m.ctrl: tip(e.n, .8)
-				if m.R() < .5: say("skill", e.p, 1, 0.0)
+				G.hot[e.p] = G.hot.get(e.p, 0) + 1
+				if m.R() < .6: say("skill", e.p, 2, 0.0)
 				if is_home(e.p.t): snd.react("clap", .4, .1)
 			"save":
-				say("save", e.p, 2, 1.9)
+				G.svs[e.p] = G.svs.get(e.p, 0) + 1
+				say("save2" if G.svs[e.p] >= 3 and randf() < .5 else "save", e.p, 3, 1.9)
 				snd.play("trap", 1.1)
 				if G.shot: G.shot.live = false
 				snd.react("clap" if is_home(e.p.t) else "ooh", .85, .35)
@@ -1455,6 +1533,9 @@ func events() -> void:
 					snd.react("ooh", .85, .4)
 				elif e.type == "pen": say("pen", null, 3, 3.0, e.team)
 				elif e.type == "corner": say("corner", null, 1, 1.8, e.team)
+				elif e.type == "throw" and m.R() < .4: say("throw", null, 1, 0.0, e.team)
+				elif e.type == "goalkick" and m.R() < .5: say("gkick", null, 1, 0.0, e.team)
+				if e.type == "pen": get_tree().create_timer(2.6).timeout.connect(func(): if G and G.m == m and m.phase == "restart": say("penwait", null, 1, 0.0))
 				if mine: tip(T.get(e.type, ""), 9)
 				elif O.has(e.type): tip(O[e.type], 2.6)
 				if e.type in ["corner", "goalkick"] and sh: close_up(sh.p)
@@ -1464,14 +1545,15 @@ func events() -> void:
 				G.cut = e.type != "throw"
 			"half", "extra":
 				snd.whistle(2)
-				if e.k == "half": say("half", null, 3, 0.0)
+				if e.k == "half": snd.say(Talk.line("half")[1] + score_clips(), 3)
+				else: say("extra", null, 3, 0.0)
 				halftime("تعادل! هنلعب وقت إضافي" if e.k == "extra" else ("بين الشوطين" if m.half == 1 else "نص الوقت الإضافي"))
 			"full":
 				snd.whistle(3)
 				var w := signi(m.T[0].score - m.T[1].score)
 				fulltime()
 				var fin: String = G.get("trophy", "")
-				if G.kind != "train": snd.say(Talk.line("full")[1] + Talk.line(fin if fin != "" else ("win" if w > 0 or G.kind == "duo" else ("lose" if w < 0 else "draw")))[1], 4)
+				if G.kind != "train": snd.say(Talk.line("full")[1] + score_clips() + Talk.line(fin if fin != "" else (("bigwin" if absi(m.T[0].score - m.T[1].score) >= 4 else "win") if w > 0 or (G.kind == "duo" and w != 0) else ("lose" if w < 0 else "draw")))[1], 4)
 func scored(e: Dictionary) -> void:
 	var m = G.m
 	var tm: int = m.gTeam
@@ -1490,17 +1572,30 @@ func scored(e: Dictionary) -> void:
 	if e.own: key = "own"
 	elif n >= 3: key = "three"
 	elif G.fkt and t - G.fkt < 3.0: key = "fkgoal"
-	elif mine and a == b: key = "eq" if randf() < .5 else "back"
-	elif mine and int(e.m) >= 85 and a - b == 1: key = "late"
-	elif n == 2 and mine: key = "two"
+	elif a == b: key = "eq"
+	elif a - b == 1 and G.trail[tm]: key = "back"
+	elif int(e.m) >= 85 and a - b == 1: key = "late"
+	elif n == 2: key = "two"
+	elif int(e.m) <= 5 and a + b == 1: key = "early"
+	elif t - G.sd[2] < 3.0 and G.sd[1] == "head": key = "headg"
+	elif t - G.sd[2] < 3.0 and G.sd[0] > 23: key = "farg"
 	elif G.st and e.p.get("key", "") == "star": key = "stargoal"
 	if G.st and not e.own and mine:
 		if e.p.get("key", "") == "star": G.st.g += 1
 		elif e.get("as_") and e.as_.get("key", "") == "star": G.st.a += 1
 	snd.play("net")
 	snd.whistle()
-	var s := Talk.line(key)
-	get_tree().create_timer(.45).timeout.connect(func(): if G: snd.say(clips(s[1], e.p), 4))
+	if a < b: G.trail[tm] = true
+	if b < a: G.trail[1 - tm] = true
+	if not e.own and int(e.get("pi", -1)) >= 0: G.hot[m.P[e.pi]] = G.hot.get(m.P[e.pi], 0) + 3
+	var q4: Array = []
+	if key == "own": q4 = Talk.line("own")[1].duplicate()
+	elif mine or G.kind == "duo": # جووول، اسمه، وبعدين الحكاية
+		q4 = Talk.line("goal")[1] + [loud(e.p)] + Talk.line("gt" if key == "goal" else key)[1]
+		if key == "goal" and e.get("as_") and randf() < .5: q4 += clips(Talk.line("assist")[1], e.as_)
+	else: q4 = [loud(e.p)] + Talk.line("ga" if key in ["goal_against", "farg", "headg", "two", "early"] else key)[1]
+	q4 += score_clips()
+	get_tree().create_timer(.35).timeout.connect(func(): if G: snd.say(q4, 4))
 	snd.react("goal" if is_home(tm) else "ooh", 1.15, .75)
 	if not is_home(tm): snd.react("goal", .35, .6) # جمهور الضيف
 	snd.song = "chant1"
@@ -1544,8 +1639,9 @@ func intro() -> void:
 	snd.song = "chant1"
 	G.sing = 16.0
 	snd.react("goal", .4, 0.0)
-	var q2: Array = Talk.line("start")[1].duplicate()
+	var q2: Array = Talk.line("start")[1] + Talk.line("face")[1] + [tc(0)] + Talk.line("vs")[1] + [tc(1)]
 	if G.kind == "duo": q2 += Talk.line("duo")[1]
+	elif G.kind == "net": q2 += Talk.line("net")[1]
 	elif m_cup(): q2 += Talk.line("cupm")[1]
 	elif G.kind == "car": q2 += Talk.line("car")[1]
 	elif G.m.wet: q2 += Talk.line("rain")[1]
@@ -2185,6 +2281,9 @@ func replay(dt: float) -> void: # ثلاث زوايا: جانبية، ورا ا�
 	var r = G.rp
 	live_hud(false)
 	if not r: return
+	if not r.has("said") and r.p == 1:
+		r.said = true
+		if not snd.speaking(): say("replay", null, 1, 0.0)
 	var n: int = r.f.size() - 1
 	r.t += dt * 30 * [1.0, .55, .38][r.p]
 	if n < 3: return end_replay()

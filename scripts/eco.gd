@@ -168,15 +168,37 @@ func say_(s: String) -> void:
 func new_club(c: int) -> void:
 	P = {"v": 0, "c": c, "co": 2000, "cards": [], "kids": {}, "lu": null, "ch": [], "ca": -1, "dy": {"d": 0, "s": 0}, "o": {"d": 0, "n": {}, "c": []}, "w": {"k": 0, "n": {}, "c": 0}, "fr": [1, 0, 0], "cup": null, "lg": null, "st": [0, 0, 0], "qe": 0}
 	var sq: Array = D.CLUBS[c].squad
-	for q in [["GK", 2, 0], ["DF", 6, 1], ["MF", 5, 2], ["FW", 4, 1]]: # 4 من النادي والباقي ناشئين
+	for q in [["GK", 2, 0], ["DF", 6, 1], ["MF", 5, 2], ["FW", 4, 1]]: # كلهم لاعيبة حقيقيين: 4 جاهزين والباقي لسه في أول مستواهم
 		var l := range(sq.size()).filter(func(i): return sq[i].pos == q[0])
 		l.sort_custom(func(a, b): return Store.ovr(sq[a]) < Store.ovr(sq[b]))
 		for i in l.slice(0, q[2]): P.cards.append(["%d/%d" % [c, i], 0])
-		for i in q[1] - mini(q[2], l.size()): P.cards.append([kid(q[0]), 0])
+		for i in q[1] - mini(q[2], l.size()): P.cards.append(real(q[0], randi_range(62, 70), c))
 	S.eco[id_()] = P
 	if inn: leave()
 	enter()
 	touch(true)
+func real(pos: String, o: int, c: int) -> Array: # لاعب حقيقي بمستوى بداية، ولو طلع في بكج بيرجع لقوته كاملة
+	var L: Array = base if inn else D.CLUBS
+	var own: Array = P.cards.map(func(x): return str(x[0]))
+	var cl := range(L.size())
+	cl.shuffle()
+	cl.erase(c)
+	for j in [c] + cl:
+		var l := range(L[j].squad.size()).filter(func(i): return L[j].squad[i].pos == pos and not own.has("%d/%d" % [j, i]))
+		if l.is_empty(): continue
+		l.sort_custom(func(a, b): return Store.ovr(L[j].squad[a]) < Store.ovr(L[j].squad[b]))
+		return ["%d/%d" % [j, l[0]], 0, mini(0, o - Store.ovr(L[j].squad[l[0]]))]
+	return ["%d/0" % c, 0, -20]
+func unkid() -> void: # الحسابات القديمة: الناشئين المخترعين بقوا لاعيبة حقيقيين بنفس القوة والمكان
+	for i in P.cards.size():
+		var k := str(P.cards[i][0])
+		if not k.begins_with("y/"): continue
+		var p = P.kids.get(k)
+		if p == null: continue
+		var n := real(p.pos, Store.ovr(p), int(P.c))
+		n[1] = int(P.cards[i][1])
+		P.cards[i] = n
+	P.kids = {}
 func kid(pos: String) -> String:
 	var k := "y/%d" % (randi() % 1000000)
 	var b := randi_range(62, 70)
@@ -194,7 +216,7 @@ func coaches() -> Array: return D.CLUBS[0].get("coaches", base[0].get("coaches",
 func cprice(i: int) -> int: return 1800 + (i * 7 % 5) * 900
 func made(i: int) -> Dictionary: # اللاعب بعد التطوير والمدرب
 	var p: Dictionary = raw(P.cards[i][0]).duplicate()
-	var up := int(P.cards[i][1])
+	var up := int(P.cards[i][1]) + (int(P.cards[i][2]) if P.cards[i].size() > 2 else 0)
 	var co = coaches()[int(P.ca)] if int(P.ca) >= 0 else null
 	for r in RATS + ["gk"]:
 		if r == "gk" and p.pos != "GK": continue
@@ -208,6 +230,7 @@ func enter() -> void:
 	M.star.leave()
 	inn = true
 	base = D.CLUBS
+	unkid()
 	cr0 = M.crests.duplicate()
 	keep = {"me": M.S.me, "op": M.S.op, "lu": Store.lu}
 	build()
@@ -352,6 +375,9 @@ func open_pack(i: int) -> void:
 		if at < 0:
 			P.cards.append([x[0], 0])
 			got.append([x, "جديد"])
+		elif P.cards[at].size() > 2 and int(P.cards[at][2]) < 0:
+			P.cards[at] = [x[0], int(P.cards[at][1])]
+			got.append([x, "رجع لقوته الكاملة!"])
 		elif int(P.cards[at][1]) < 5:
 			P.cards[at][1] = int(P.cards[at][1]) + 1
 			got.append([x, "مكرر: قوته زادت لـ+%d" % P.cards[at][1]])
@@ -506,6 +532,7 @@ func pcard(k: String, p: Dictionary, o: int, up := 0, w := 150.0, tag := "") -> 
 	b.p = p
 	b.o = o
 	b.t = tier(k)
+	for x in lib: if x[0] == k and o < int(x[1]) - 5: b.t = 0 # لسه في أول مستواه
 	b.up = up
 	b.tag = tag
 	b.custom_minimum_size = Vector2(w, w * 1.42)
@@ -650,7 +677,7 @@ func scr_acc() -> void:
 	if srv == "": v.add_child(M.para("النسخة دي من غير سيرفر: حسابك هيتحفظ على الجهاز ده بس، والأونلاين مش شغال فيها.", 19, YEL))
 func scr_newc() -> void:
 	var v: VBoxContainer = M.panel(.9, "اختار ناديك")
-	v.add_child(M.para("هتبدأ بطقم النادي و4 من لاعيبته ومعاهم ناشئين، وتجمع النجوم بالعملات والبكجات.", 22))
+	v.add_child(M.para("هتبدأ بـ17 لاعب حقيقي، أغلبهم لسه في أول مستواه. افتح بكجات علشان ترجّعهم لقوتهم الكاملة وتجمع النجوم.", 22))
 	var g := GridContainer.new()
 	g.columns = 5 if D.CLUBS.size() > 10 else 4
 	for k in ["h_separation", "v_separation"]: g.add_theme_constant_override(k, 10)
@@ -1003,7 +1030,7 @@ func scr_cards() -> void:
 			g.add_child(z)
 		s.add_child(g)
 		if l.xi.has(card): s.add_child(M.para("أساسي في تشكيلتك. طلّعه منها الأول لو عايز تبيعه.", 20))
-		elif P.cards.size() > 16: s.add_child(M.btn("بيعه بـ%d عملة" % TIER[tier(k)][2], func(): sell(card), false, 23))
+		elif P.cards.size() > 16: s.add_child(M.btn("بيعه بـ%d عملة" % TIER[0 if P.cards[card].size() > 2 and int(P.cards[card][2]) < 0 else tier(k)][2], func(): sell(card), false, 23))
 		v.add_child(cols([pc, x]))
 	var I := range(P.cards.size()).filter(func(i): return tab == "all" or raw(P.cards[i][0]).pos == tab)
 	I.sort_custom(func(a, b): return Store.ovr(made(a)) > Store.ovr(made(b)))
@@ -1021,7 +1048,7 @@ func scr_cards() -> void:
 		g.add_child(b)
 	v.add_child(g)
 func sell(i: int) -> void:
-	P.co = int(P.co) + TIER[tier(P.cards[i][0])][2]
+	P.co = int(P.co) + TIER[0 if P.cards[i].size() > 2 and int(P.cards[i][2]) < 0 else tier(P.cards[i][0])][2]
 	var l: Dictionary = Store.lu[str(M.S.me)] if Store.lu.has(str(M.S.me)) else Store.line(M.S.me)
 	l.be = l.be.filter(func(x): return int(x) != i).map(func(x): return int(x) - 1 if int(x) > i else int(x))
 	l.xi = l.xi.map(func(x): return int(x) - 1 if int(x) > i else int(x))

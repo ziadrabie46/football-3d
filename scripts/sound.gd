@@ -71,6 +71,13 @@ func _ready() -> void:
 		add_child(p)
 		pool.append(p)
 	add_child(mic)
+	load_voice()
+var vt := 0.0
+var ck := 1.0
+var lq := 0 # امتى اتطلبت الجملة
+var fade := 0.0
+func load_voice() -> void: # على الموقع الصوت بيوصل بعد ما اللعبة تفتح
+	if not FileAccess.file_exists("res://assets/voice.bin"): return
 	vb = FileAccess.get_file_as_bytes("res://assets/voice.bin")
 	if vb.size() > 8:
 		var n := vb.decode_u32(0)
@@ -97,39 +104,52 @@ func say(ids: Array, p := 1) -> void: # المعلق: كليبات مسجّلة 
 	if not on or not talk or vo.is_empty(): return
 	var q := ids.filter(func(i): return vo.has(i))
 	if q.is_empty(): return
-	var now := Time.get_ticks_msec()
+	var now := int(ck * 1000)
 	if speaking():
 		if p <= said_p: return
-		if p < 3: # يكمّل الكلمة اللي في بقه الأول
+		if p < 3 and not (p == 2 and said_p == 0): # يكمّل الكلمة اللي في بقه الأول
 			said_p = p
 			line_ = q
+			lq = now
 			return
-	elif p < 1 and now - said < 2600: return
-	elif p == 1 and now - said < 900: return
+	elif p < 1 and now - said < 1200: return
+	elif p == 1 and now - said < 500: return
 	said_p = p
 	line_ = q
+	lq = 0
 	next_clip()
 func speaking() -> bool: return left > 0 or line_.size() > 0
 func next_clip() -> void:
+	if lq and int(ck * 1000) - lq > 1500 and said_p < 3: line_.clear() # فات أوانها
+	lq = 0
 	if line_.is_empty(): return
 	var id: String = line_.pop_front()
 	var h = vo[id]
 	if not vc.has(id):
-		var w := AudioStreamWAV.new()
-		w.format = AudioStreamWAV.FORMAT_QOA
-		w.mix_rate = int(h[2])
+		var w = ClassDB.instantiate("AudioStreamMP3")
+		if not w: return line_.clear()
 		w.data = vb.slice(voff + int(h[0]), voff + int(h[0]) + int(h[1]))
+		if vc.size() > 90: vc.erase(vc.keys()[0])
 		vc[id] = w
 	mic.stream = vc[id]
 	mic.volume_db = 3.0
 	mic.play()
-	left = vc[id].get_length() + .02
-	said = Time.get_ticks_msec()
+	left = float(h[2]) + (.05 if line_.is_empty() else .0)
+	said = int(ck * 1000)
 func hush() -> void:
 	line_.clear()
 	left = 0.0
 	mic.stop()
+func queue(ids: Array) -> void: # تكملة ورا اللي بيتقال
+	if not on or not talk or not speaking(): return
+	line_ += ids.filter(func(i): return vo.has(i))
 func _process(dt: float) -> void:
+	ck += dt
+	if vo.is_empty():
+		vt += dt
+		if vt > 1.0:
+			vt = 0.0
+			load_voice()
 	if (rain and on) != wetp.playing:
 		if rain and on: wetp.play()
 		else: wetp.stop()
@@ -137,7 +157,7 @@ func _process(dt: float) -> void:
 		left -= dt
 		if left <= 0: next_clip()
 	duck = move_toward(duck, 0.0, dt * .22)
-	var low := .5 if speaking() else 1.0 # الجمهور يوطّي لما المعلق يتكلم
+	var low := .4 if speaking() else 1.0 # الجمهور يوطّي لما المعلق يتكلم
 	for k in lay:
 		var v := (want if k == "crowd" else (sing if k == song else 0.0)) * (1.0 - duck) * low if on else 0.0
 		var p: AudioStreamPlayer = lay[k]
