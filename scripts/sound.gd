@@ -55,7 +55,6 @@ func _ready() -> void:
 	lib.trap = tone(.11, hit.call(170.0, 80.0, .25, .1))
 	lib.head = tone(.11, hit.call(260.0, 110.0, .35, .08))
 	lib.post = tone(.7, func(t: float, k: float) -> float: return (sin(TAU * 420 * t) * .35 + sin(TAU * 1130 * t) * .18 + sin(TAU * 1890 * t) * .1) * pow(1.0 - k, 3.0))
-	lib.whistle = tone(.5, func(t: float, k: float) -> float: return signf(sin(TAU * 2750 * t + sin(TAU * 32 * t) * 3.0)) * .07 * minf(1.0, minf(k, 1.0 - k) * 20.0))
 	var lp := [0.0, 0.0]
 	lib.rain = tone(2.0, func(_t: float, _k: float) -> float:
 		lp[0] += (randf_range(-1, 1) - lp[0]) * .38
@@ -94,8 +93,11 @@ func play(n: String, v := 1.0) -> void:
 			p.play()
 			return
 func hit(n: String, v: float) -> void: play("passing" if n == "pass" or n == "clear" else n, clampf(v / 22.0, .4, 1.15))
-func whistle(n := 1) -> void:
-	for i in n: get_tree().create_timer(i * .45).timeout.connect(play.bind("whistle"))
+const WH := {"one": [["whistle", 0.0]], "foul": [["whistle_s", 0.0]], "hard": [["whistle", 0.0]], "half": [["whistle_s", 0.0], ["whistle_l", .42]], "full": [["whistle_s", 0.0], ["whistle_s", .42], ["whistle_l", .84]]}
+func whistle(k := "one") -> void: # صفارة حكم متسجّلة (SpliceSound، CC0)
+	for q in WH[k]:
+		if q[1] <= 0.0: play(q[0], .5)
+		else: get_tree().create_timer(q[1]).timeout.connect(play.bind(q[0], .5))
 func react(n: String, v := .9, quiet := .5) -> void: # رد فعل الجمهور فوق الهمهمة
 	play(n, v)
 	duck = maxf(duck, quiet)

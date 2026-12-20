@@ -1018,7 +1018,7 @@ func start() -> void:
 	tip("", 0)
 	set_sty(0)
 	if kind == "chal" or kind == "fk":
-		snd.whistle(1)
+		snd.whistle()
 		if cd.get("pens", false): m.startPens()
 		elif G.fkn:
 			next_fk()
@@ -1027,7 +1027,7 @@ func start() -> void:
 		G.cut = true
 		if cd.size(): tip("%s: %s" % [cd.n, cd.s[1]], 3.5)
 	elif kind != "train": intro()
-	else: snd.whistle(1)
+	else: snd.whistle()
 	if kind == "train":
 		m.train("free")
 		m.ev.clear()
@@ -1480,7 +1480,7 @@ func events() -> void:
 				Input.vibrate_handheld(40)
 			"offside":
 				say("offside", null, 2)
-				snd.whistle()
+				snd.whistle("foul")
 			"adv":
 				say("adv", null, 2, 1.6)
 				snd.react("boo", .4, .1)
@@ -1502,7 +1502,7 @@ func events() -> void:
 			"scene": scene_go(e)
 			"foul":
 				if G.kind == "net" or m.scn == null or m.scn.k in ["talk", "pen"]: say("foul", e.p, 2, 1.5)
-				snd.whistle()
+				snd.whistle("hard" if m.scn and m.scn.k != "talk" else "foul")
 				snd.react("boo", .6 if is_home(e.p.t) else .9, .25)
 				G.foul = e.p
 			"card":
@@ -1544,12 +1544,12 @@ func events() -> void:
 				G.shot = null
 				G.cut = e.type != "throw"
 			"half", "extra":
-				snd.whistle(2)
+				snd.whistle("half")
 				if e.k == "half": snd.say(Talk.line("half")[1] + score_clips(), 3)
 				else: say("extra", null, 3, 0.0)
 				halftime("تعادل! هنلعب وقت إضافي" if e.k == "extra" else ("بين الشوطين" if m.half == 1 else "نص الوقت الإضافي"))
 			"full":
-				snd.whistle(3)
+				snd.whistle("full")
 				var w := signi(m.T[0].score - m.T[1].score)
 				fulltime()
 				var fin: String = G.get("trophy", "")
@@ -1657,7 +1657,7 @@ func end_intro() -> void:
 		G.cut = true
 		hud.visible = true
 		lab.tip.visible = false
-		snd.whistle(1)
+		snd.whistle()
 		say("kick", null, 2, 1.4)
 		if G.kind == "net": net.ready_())
 func intro_frame(dt: float) -> void:
@@ -1852,7 +1852,7 @@ func halftime(s: String) -> void:
 			G.m.second()
 			G.cut = true
 			resume()
-			snd.whistle(1)
+			snd.whistle()
 			say("second", null, 2, 1.5))
 		return stats(v)
 	v.add_child(btn("كمّل الماتش", func():
@@ -1860,7 +1860,7 @@ func halftime(s: String) -> void:
 		G.m.second()
 		G.cut = true
 		resume()
-		snd.whistle(1)
+		snd.whistle()
 		say("second", null, 2, 1.5), true, 32))
 	if G.kind != "star": v.add_child(btn("تبديلات", subs))
 	stats(v)
