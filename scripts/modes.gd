@@ -2,7 +2,7 @@ extends RefCounted
 # وضع المدرب والتحديات اليومية
 const D = preload("res://scripts/data.gd")
 const Store = preload("res://scripts/store.gd")
-const YEL := Color("#ffd21f")
+const YEL := Color("#ff7a26")
 const GRY := Color("#b9c6c9")
 const RATS := ["pac", "ctl", "pas", "sho", "def", "sta"]
 const TRN := [["att", "هجوم"], ["def", "دفاع"], ["fit", "لياقة"], ["rest", "راحة"]]

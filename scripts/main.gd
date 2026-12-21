@@ -29,8 +29,9 @@ const GLOVE := ["#f2f2f2", "#e5391f", "#1c9bd6", "#c6ff3a"]
 const TYPE := {"shoot": {"up": "chip", "down": "low", "left": "curl", "right": "power"}, "pass": {"up": "lob", "down": "onetwo", "left": "fast", "right": "wide"}, "through": {"up": "lob", "down": "heel", "left": "curl", "right": "fast"}}
 const SKD := {"up": "step", "down": "drag", "left": "spin", "right": "elas"}
 const SHN := {"normal": "تسديدة", "power": "صاروخ", "chip": "ساقطة", "low": "زاحفة", "curl": "ملفوفة", "volley": "فولي", "head": "راسية", "panenka": "بانينكا"}
-const YEL := Color("#ffd21f")
+const YEL := Color("#ff7a26")
 const DARK := Color("#0d1518")
+const ORANGE := Color("#ff7a26")
 const BG := Color("#0c1417")
 var st := Store.new()
 var S: Dictionary
@@ -182,20 +183,25 @@ func make_theme() -> Theme:
 		s.set_corner_radius_all(r)
 		s.set_content_margin_all(pd)
 		return s
-	for k in [["normal", Ui.CARD], ["hover", Color.WHITE], ["pressed", accent], ["focus", Color(0, 0, 0, 0)], ["disabled", Color("#d9d7cb")]]:
-		var sb: StyleBoxFlat = bx.call(k[1])
-		if k[0] in ["normal", "hover"]:
-			sb.border_width_bottom = 4
-			sb.border_color = Color("#cfcab6")
+	for k in [["normal", Ui.CARD], ["hover", Color("#213239")], ["pressed", ORANGE], ["focus", Color(0, 0, 0, 0)], ["disabled", Ui.DEEP]]:
+		var sb: StyleBoxFlat = bx.call(k[1], 10)
+		if k[0] in ["normal", "hover", "disabled"]:
+			sb.set_border_width_all(2)
+			sb.border_color = Ui.EDGE
 		if k[0] == "pressed": sbp = sb
 		th.set_stylebox(k[0], "Button", sb)
 	th.set_font("font", "Button", bold)
 	for k in ["font_color", "font_hover_color"]: th.set_color(k, "Button", Ui.INK)
-	th.set_color("font_disabled_color", "Button", Color("#85908a"))
+	th.set_color("font_disabled_color", "Button", Color("#56676e"))
 	th.set_color("font_pressed_color", "Button", Color.WHITE)
 	th.set_color("font_hover_pressed_color", "Button", Color.WHITE)
 	th.set_color("font_color", "Label", Color("#f4f7ee"))
-	th.set_stylebox("panel", "PanelContainer", bx.call(Ui.PAPER, 20, 20))
+	var pn: StyleBoxFlat = bx.call(Ui.PAPER, 16, 22)
+	pn.set_border_width_all(2)
+	pn.border_color = Color("#22333b")
+	pn.shadow_color = Color(0, 0, 0, .45)
+	pn.shadow_size = 18
+	th.set_stylebox("panel", "PanelContainer", pn)
 	return th
 
 # ---------- عناصر الواجهة ----------
@@ -203,9 +209,10 @@ static var rx: RegEx
 static func fx(s: String) -> String: # 3-0 و4-3-3 ما تتقلبش جوه السطر العربي
 	if not rx: rx = RegEx.create_from_string("\\d+(?:-\\d+)+")
 	return rx.sub(s, "\u2066$0\u2069", true) if "-" in s else s
-static func ink(c: Color) -> Color: # ألوان الكلام على الورق الفاتح
-	if c == YEL: return Color("#935700")
-	return c if c.get_luminance() < .32 else (Ui.INK if c.get_luminance() > .85 else Ui.MUTE if c.s < .2 else c.darkened(.45))
+static func ink(c: Color) -> Color: # ألوان الكلام على اللوحات الغامقة
+	if c == YEL: return Color("#ff8c42")
+	if c.get_luminance() < .3: return Ui.INK if c.s < .35 else c.lightened(.55)
+	return c
 func text(s: String, sz := 26, c := Color("#f4f7ee"), b := false) -> Label:
 	var l := Label.new()
 	l.text = fx(s)
@@ -223,17 +230,25 @@ func btn(s: String, f: Callable, main := false, sz := 26) -> Button:
 	b.add_theme_font_size_override("font_size", sz)
 	if not paper: for k in ["font_color", "font_hover_color"]: b.add_theme_color_override(k, Color.WHITE)
 	if main:
-		var y := StyleBoxFlat.new()
-		y.bg_color = YEL
-		y.set_corner_radius_all(14)
-		y.set_content_margin_all(14)
-		for k in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(k, y)
-		for k in ["font_color", "font_hover_color", "font_pressed_color"]: b.add_theme_color_override(k, DARK)
+		for k in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(k, slant(ORANGE if k != "pressed" else Color("#d95a12")))
+		for k in ["font_color", "font_hover_color", "font_pressed_color"]: b.add_theme_color_override(k, Color.WHITE)
 	b.pressed.connect(f)
 	return b
+static func slant(c: Color) -> StyleBoxFlat: # زرار مايل زي ألعاب الكورة
+	var y := StyleBoxFlat.new()
+	y.bg_color = c
+	y.set_corner_radius_all(6)
+	y.set_content_margin_all(14)
+	y.content_margin_left = 30
+	y.content_margin_right = 30
+	y.skew = Vector2(.22, 0)
+	y.shadow_color = Color(0, 0, 0, .35)
+	y.shadow_size = 6
+	y.shadow_offset = Vector2(0, 3)
+	return y
 func glass(b: Button) -> void: # زرار غامق فوق الملعب
 	for x in ["normal", "hover", "pressed"]:
-		var sb := Ui.box(Color(0, .06, .03, .72) if x != "pressed" else Color("#c8182c"), 12)
+		var sb := Ui.box(Color(.04, .08, .1, .8) if x != "pressed" else ORANGE, 10, 0 if x == "pressed" else 2, Color(1, 1, 1, .12))
 		b.add_theme_stylebox_override(x, sb)
 	for x in ["font_color", "font_hover_color", "font_pressed_color"]: b.add_theme_color_override(x, Color.WHITE)
 func row(a: Array) -> HBoxContainer:
@@ -278,8 +293,8 @@ func panel(w: float, title := "", side := 0) -> VBoxContainer: # side: 0 وسط�
 	p.anchor_top = .04
 	p.anchor_bottom = .96
 	if side:
-		p.anchor_left = 1.0 - w - .02
-		p.anchor_right = .98
+		p.anchor_left = .02
+		p.anchor_right = w + .02
 	else:
 		p.anchor_left = .5 - w * .5
 		p.anchor_right = .5 + w * .5
@@ -292,10 +307,12 @@ func panel(w: float, title := "", side := 0) -> VBoxContainer: # side: 0 وسط�
 	sc.add_child(v)
 	if title != "":
 		paper = false
-		var tl := text(title, 34, Color.WHITE if accent.get_luminance() < .55 else Ui.INK, true)
+		var tl := text(title, 34, Color.WHITE, true)
 		paper = true
-		var tb := Ui.box(accent, 14)
-		tb.set_content_margin_all(8)
+		var tb := Ui.box(Color(0, 0, 0, 0), 0)
+		tb.set_content_margin_all(6)
+		tb.border_width_bottom = 3
+		tb.border_color = ORANGE
 		tl.add_theme_stylebox_override("normal", tb)
 		v.add_child(tl)
 	return v
@@ -341,7 +358,7 @@ func tint(k: Dictionary) -> void: # لون النادي على القوايم
 	if a.get_luminance() > .3: a = a.darkened(.25)
 	if a.v < .16: a = Color("#23282b")
 	accent = a
-	if sbp: sbp.bg_color = a
+	if sbp: sbp.bg_color = ORANGE
 func first_go() -> void: # أول ماتش: خصم قريب من قوتك
 	if eco.P:
 		eco.enter()
@@ -463,7 +480,7 @@ func scr_pre() -> void:
 			kr.add_child(b)
 		kr.add_child(btn("التشكيلة", func(): open_line(w[1]), false, 22))
 		v.add_child(kr)
-	if kind == "car" and coach: v.add_child(para("إنت المدرب: الفريق بيلعب لوحده، وإنت بتغيّر الخطة والسرعة وبتعمل التبديلات.", 21, Color("#ffd21f")))
+	if kind == "car" and coach: v.add_child(para("إنت المدرب: الفريق بيلعب لوحده، وإنت بتغيّر الخطة والسرعة وبتعمل التبديلات.", 21, Color("#ff7a26")))
 	v.add_child(btn("ابدأ الماتش", start, true, 34))
 	v.add_child(btn("رجوع", go.bind("home" if kind == "quick" else kind)))
 func scr_clubs() -> void:
@@ -1074,15 +1091,17 @@ func make_hud() -> void:
 		bar.add_child(r)
 		lab[n] = r
 	strip.call("c1")
-	cell.call("n1", 24, DARK, Color.WHITE)
-	cell.call("sc", 28, Color("#f4f7ee"), DARK)
-	cell.call("n2", 24, DARK, Color.WHITE)
+	cell.call("n1", 24, Color(.05, .09, .11, .9), Color.WHITE)
+	cell.call("sc", 28, ORANGE, Color.WHITE)
+	cell.call("n2", 24, Color(.05, .09, .11, .9), Color.WHITE)
 	strip.call("c2")
-	cell.call("clk", 24, YEL, DARK)
+	cell.call("clk", 24, Color(.05, .09, .11, .9), Color.WHITE)
 	cell.call("png", 20, DARK, Color.WHITE)
-	lab.tip = text("", 28, DARK, true)
+	lab.tip = text("", 28, Color.WHITE, true)
 	var ts := StyleBoxFlat.new()
-	ts.bg_color = Color("#f4f7ee")
+	ts.bg_color = Color(.05, .09, .11, .9)
+	ts.border_width_bottom = 3
+	ts.border_color = ORANGE
 	ts.set_corner_radius_all(8)
 	ts.set_content_margin_all(10)
 	ts.content_margin_left = 22
@@ -1745,7 +1764,21 @@ func stats(v: VBoxContainer) -> void:
 		for q in x: q.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var h := row(x)
 		h.layout_direction = Control.LAYOUT_DIRECTION_LTR
-		v.add_child(h)
+		var bar := Control.new() # شريطين: فريقك برتقاني والخصم أخضر، من النص لبرّه
+		bar.custom_minimum_size.y = 10
+		var fa := float(r[1])
+		var fb := float(r[2])
+		bar.draw.connect(func():
+			var w := bar.size.x * .5 - 6
+			var tot := maxf(1.0, fa + fb)
+			bar.draw_style_box(Ui.box(Color(1, 1, 1, .08), 4), Rect2(0, 0, bar.size.x, 10))
+			bar.draw_style_box(Ui.box(ORANGE, 4), Rect2(w + 6 - w * fa / tot * 2.0 * .5 - 0.0, 0, maxf(0.0, w * fa / tot), 10) if false else Rect2(w - w * minf(1.0, fa / tot * 1.0), 0, w * minf(1.0, fa / tot), 10))
+			bar.draw_style_box(Ui.box(Color("#2fa05a"), 4), Rect2(w + 12, 0, w * minf(1.0, fb / tot), 10)))
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 2)
+		vb.add_child(h)
+		vb.add_child(bar)
+		v.add_child(vb)
 func stop_play(mode: String) -> void:
 	G.mode = mode
 	lab.talk.visible = false
@@ -1966,7 +1999,7 @@ func coach_paint() -> void:
 	if not G: return
 	for b in lab.cst:
 		var on: bool = int(b.get_meta("v")) == int(G.m.sty[0])
-		var y := Ui.box(Color("#ffd21f") if on else Color(0, .06, .03, .72), 12)
+		var y := Ui.box(Color("#ff7a26") if on else Color(0, .06, .03, .72), 12)
 		for x in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(x, y)
 		for x in ["font_color", "font_hover_color", "font_pressed_color"]: b.add_theme_color_override(x, Color("#10202a") if on else Color.WHITE)
 	lab.cspd.text = "السرعة ×%d" % int(G.cspd)
@@ -2503,4 +2536,4 @@ func hero(dt: float) -> void:
 	for i in L.size(): view.draw_man(i, "h%d" % i, false, P[i][0], P[i][1], P[i][2], L[i], 20, 0.0, float(i), 0.0, 0.0, t)
 	view.hide_from(L.size())
 	view.set_ball(Vector3(.42, .13, .62), .13, L.size() == 3)
-	view.look_from(Vector3(sw, 1.25, 4.5), Vector3(0, .98, 0), .62, .5 if scr in ["home", "power", "pre", "edit", "editp", "star"] else 0.0, 0.0)
+	view.look_from(Vector3(sw, 1.25, 4.5), Vector3(0, .98, 0), .62, -.5 if scr in ["home", "power", "pre", "edit", "editp", "star"] else 0.0, 0.0)

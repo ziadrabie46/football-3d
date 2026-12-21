@@ -39,7 +39,7 @@ func _draw() -> void:
 		if i >= men.size() or men[i] == null: continue
 		var p := spot(i)
 		var k: Dictionary = gk if slots[i][0] == "GK" else kit
-		if i == sel: draw_circle(p, r + 8, Color("#ffd21f"))
+		if i == sel: draw_circle(p, r + 8, Color("#ff7a26"))
 		draw_circle(p + Vector2(0, 3), r + 1, Color(0, 0, 0, .35))
 		draw_circle(p, r + 2, Color(k.c2))
 		draw_circle(p, r, Color(k.c1))
@@ -53,7 +53,7 @@ func _draw() -> void:
 		while tw > w * .23 and f2 > 14:
 			f2 -= 1
 			tw = M.bold.get_string_size(n, HORIZONTAL_ALIGNMENT_LEFT, -1, f2).x
-		draw_rect(Rect2(p.x - tw * .5 - 6, p.y + r + 4, tw + 12, f2 + 7), Color("#ffd21f") if i == sel else Color(0, .05, .03, .72))
+		draw_rect(Rect2(p.x - tw * .5 - 6, p.y + r + 4, tw + 12, f2 + 7), Color("#ff7a26") if i == sel else Color(0, .05, .03, .72))
 		draw_string(M.bold, Vector2(p.x - tw * .5, p.y + r + 5 + f2 * .88), n, HORIZONTAL_ALIGNMENT_LEFT, -1, f2, Color("#10161a") if i == sel else Color.WHITE)
 		if men[i].get("sub", "") != "":
 			draw_circle(p + Vector2(r, -r), 11, Color("#37c56b"))

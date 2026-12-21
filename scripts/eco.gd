@@ -3,7 +3,7 @@ extends Node
 const D = preload("res://scripts/data.gd")
 const Store = preload("res://scripts/store.gd")
 const Modes = preload("res://scripts/modes.gd")
-const YEL := Color("#ffd21f")
+const YEL := Color("#ff7a26")
 const GRY := Color("#b9c6c9")
 const RATS := ["pac", "ctl", "pas", "sho", "def", "sta"]
 const TIER := [["برونزي", "#a8683a", 60], ["فضي", "#9fb0b8", 150], ["دهبي", "#e2b022", 500], ["أسطورة", "#8f4be0", 1800]]
@@ -545,7 +545,7 @@ func chip(i: String, s: String, f = null) -> Button: # رقم مع رسمة في
 	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	b.custom_minimum_size = Vector2(0, 56)
 	for k in ["normal", "hover", "pressed"]:
-		var x := Ui.box(Color(0, 0, 0, .28), 28)
+		var x := Ui.box(Color(1, 1, 1, .07), 28, 2, Color(1, 1, 1, .1))
 		x.content_margin_left = 20
 		x.content_margin_right = 58
 		b.add_theme_stylebox_override(k, x)
@@ -556,12 +556,12 @@ func shell(title: String, at: String, back_ := "", w := 1.0) -> VBoxContainer: #
 	M.clear()
 	M.paper = false
 	var top := PanelContainer.new()
-	var tb := Ui.box(M.accent, 0)
+	var tb := Ui.box(Color(.04, .075, .09, .94), 0)
 	tb.set_content_margin_all(8)
 	tb.content_margin_left = 18
 	tb.content_margin_right = 18
-	tb.border_width_bottom = 4
-	tb.border_color = Color(1, 1, 1, .22)
+	tb.border_width_bottom = 2
+	tb.border_color = Color(M.ORANGE, .7)
 	top.add_theme_stylebox_override("panel", tb)
 	M.root.add_child(top)
 	top.anchor_right = 1.0
@@ -590,8 +590,8 @@ func shell(title: String, at: String, back_ := "", w := 1.0) -> VBoxContainer: #
 	var nav := PanelContainer.new()
 	var nb := Ui.box(Ui.PAPER, 0)
 	nb.set_content_margin_all(6)
-	nb.border_width_top = 3
-	nb.border_color = Color("#cfcab6")
+	nb.border_width_top = 2
+	nb.border_color = Color("#26373f")
 	nav.add_theme_stylebox_override("panel", nb)
 	M.root.add_child(nav)
 	nav.anchor_right = 1.0
@@ -606,7 +606,7 @@ func shell(title: String, at: String, back_ := "", w := 1.0) -> VBoxContainer: #
 		b.focus_mode = Control.FOCUS_NONE
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size.y = 76
-		for k in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(k, Ui.box(M.accent if on else Color(0, 0, 0, 0), 14))
+		for k in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(k, M.slant(M.ORANGE) if on else Ui.box(Color(0, 0, 0, 0), 14))
 		var c := Color.WHITE if on else Ui.INK
 		var n: int = news() if q[0] == "event" else (int(P.fr[0]) + int(P.fr[1]) + int(P.fr[2]) if q[0] == "packs" else 0)
 		b.draw.connect(func():
@@ -621,7 +621,7 @@ func shell(title: String, at: String, back_ := "", w := 1.0) -> VBoxContainer: #
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	M.root.add_child(sc)
 	sc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	sc.anchor_left = 1.0 - w if w < 1.0 else 0.0 # ناحية اليمين، واللاعيبة باينين على الشمال
+	sc.anchor_right = w if w < 1.0 else 1.0 # القايمة يمين والمجسمات شمال، والشاشة معكوسة للعربي
 	sc.offset_top = 92
 	sc.offset_bottom = -98
 	sc.offset_left = 18
@@ -881,7 +881,7 @@ func lg_table() -> Array:
 	return T
 func line_row(a: Array, w: Array, me: bool) -> PanelContainer: # صف جدول
 	var p := PanelContainer.new()
-	var x := Ui.box(M.accent if me else Color(0, 0, 0, 0), 8)
+	var x := Ui.box(Color(M.ORANGE, .85) if me else Color(0, 0, 0, 0), 8)
 	x.content_margin_left = 12
 	x.content_margin_right = 12
 	x.content_margin_top = 3

@@ -1,7 +1,7 @@
 extends Control
 # الضربات الحرة والبلنتيات: ارسم مسار الكورة بصباعك لحد الجون
 const Sim = preload("res://scripts/sim.gd")
-const YEL := Color("#ffd21f")
+const YEL := Color("#ff7a26")
 var M
 var on := false
 var skip := false

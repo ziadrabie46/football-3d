@@ -3,7 +3,7 @@ extends RefCounted
 const D = preload("res://scripts/data.gd")
 const Store = preload("res://scripts/store.gd")
 const Modes = preload("res://scripts/modes.gd")
-const YEL := Color("#ffd21f")
+const YEL := Color("#ff7a26")
 const GRY := Color("#b9c6c9")
 const RT := ["pac", "sho", "pas", "ctl", "def", "sta"]
 const NAMES := ["كابتن الحارة", "الفنان", "الصاروخ", "الموهوب", "الجناح الطاير"]

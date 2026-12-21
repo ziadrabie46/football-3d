@@ -1,10 +1,12 @@
 extends Button
 # شكل القوايم: كل اختيار «تذكرة ماتش»: ورق فاتح وكعب بلون ناديك عليه رسمة
-const INK := Color("#14231b")
-const PAPER := Color("#f3f0e4")
-const CARD := Color("#fffdf5")
-const MUTE := Color("#5c6b62")
-const YEL := Color("#ffd21f")
+const INK := Color("#eef3f4")
+const PAPER := Color(.047, .086, .106, .95)
+const CARD := Color("#17242b")
+const EDGE := Color("#2c3f48")
+const DEEP := Color("#0f1a1f")
+const MUTE := Color("#93a6ad")
+const YEL := Color("#ff7a26")
 var ic := ""
 var hue := INK
 var hot := false
@@ -23,7 +25,7 @@ static func box(c: Color, r := 14, b := 0, bc := Color.BLACK) -> StyleBoxFlat:
 static func tkt(M, t: String, s: String, i: String, f: Callable, o := {}) -> Button:
 	var b = load("res://scripts/ui.gd").new()
 	b.ic = i
-	b.hue = o.get("hue", M.accent)
+	b.hue = o.get("hue", DEEP)
 	b.hot = o.get("hot", false)
 	b.badge = int(o.get("badge", 0))
 	b.post = o.get("post", false)
@@ -46,7 +48,7 @@ static func tkt(M, t: String, s: String, i: String, f: Callable, o := {}) -> But
 	q.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(q)
 	if s != "":
-		var p: Label = M.para(s, maxi(17, int(z * .66)), Color("#4a4416") if b.hot else MUTE)
+		var p: Label = M.para(s, maxi(17, int(z * .66)), Color("#fff1e6") if b.hot else MUTE)
 		v.add_child(p)
 	if not b.post: for l in v.get_children(): l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT # أول السطر في العربي
 	m.add_child(v)
@@ -66,12 +68,12 @@ func stub() -> float: return size.y * .5 if post else minf(size.y * .95, 118.0)
 func _draw() -> void:
 	var dn := 4.0 if is_pressed() else 0.0
 	var r := Rect2(0, dn, size.x, size.y - 5)
-	draw_style_box(box(Color(0, 0, 0, .28), 16), Rect2(0, 6, size.x, size.y - 5))
-	draw_style_box(box(YEL if hot else (CARD if not disabled else Color("#d9d7cb")), 16), r)
+	draw_style_box(box(Color(0, 0, 0, .35), 14), Rect2(0, 6, size.x, size.y - 5))
+	draw_style_box(box(YEL if hot else (CARD if not disabled else DEEP), 14, 0 if hot else 2, EDGE), r)
 	var st := stub()
-	var h := hue if not disabled else Color("#9aa39d")
+	var h := hue if not disabled else Color("#33434a")
 	var s := Rect2(0, dn, size.x, st) if post else Rect2(size.x - st, dn, st, r.size.y)
-	var x := box(INK if hot else h, 16)
+	var x := box(Color("#c9540f") if hot else h, 14)
 	if post:
 		x.corner_radius_bottom_left = 0
 		x.corner_radius_bottom_right = 0
@@ -81,13 +83,13 @@ func _draw() -> void:
 	draw_style_box(x, s)
 	# خرم التذكرة
 	var n := int((s.size.x if post else s.size.y) / 13)
-	for i in n: draw_circle(Vector2(6.5 + i * 13.0, dn + st) if post else Vector2(size.x - st, dn + 6.5 + i * 13.0), 3.2, YEL if hot else (CARD if not disabled else Color("#d9d7cb")))
+	for i in n: draw_circle(Vector2(6.5 + i * 13.0, dn + st) if post else Vector2(size.x - st, dn + 6.5 + i * 13.0), 3.2, YEL if hot else (CARD if not disabled else DEEP))
 	if pack >= 0: foil(self, s.get_center(), st * .84, pack)
-	else: icon(self, ic, s.get_center(), minf(s.size.x, s.size.y) * .3, YEL if hot else (Color.WHITE if h.get_luminance() < .55 else INK))
+	else: icon(self, ic, s.get_center(), minf(s.size.x, s.size.y) * .3, Color.WHITE if hot else (YEL if h == DEEP else (Color.WHITE if h.get_luminance() < .55 else Color("#10191e"))))
 	if prog >= 0:
 		var w := size.x - (0.0 if post else st) - 32
-		draw_style_box(box(Color(0, 0, 0, .12), 5), Rect2(16, r.end.y - 18, w, 9))
-		if prog > 0: draw_style_box(box(h, 5), Rect2(16 + w * (1.0 - prog), r.end.y - 18, maxf(9, w * prog), 9))
+		draw_style_box(box(Color(1, 1, 1, .1), 5), Rect2(16, r.end.y - 18, w, 9))
+		if prog > 0: draw_style_box(box(YEL if h == DEEP else h, 5), Rect2(16 + w * (1.0 - prog), r.end.y - 18, maxf(9, w * prog), 9))
 	if badge > 0:
 		var c := Vector2(22, dn + 22)
 		draw_circle(c, 16, Color("#d8322a"))

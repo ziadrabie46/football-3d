@@ -1,7 +1,7 @@
 extends Control
 # لوحات البث فوق الملعب: تقديم الماتش، التشكيلة، الهدف، الإعادة، والمسحة بين اللقطات
 const D = preload("res://scripts/data.gd")
-const YEL := Color("#ffd21f")
+const YEL := Color("#ff7a26")
 var M
 var it := {} # اللوحة الحالية
 var t := 0.0

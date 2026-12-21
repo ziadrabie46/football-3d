@@ -16,7 +16,7 @@ const MV := {
 	"ball": {"shoot": {"up": "ساقطة", "down": "زاحفة", "left": "ملفوفة", "right": "صاروخ"}, "pass": {"up": "عالية", "down": "هات وخد", "left": "صاروخي", "right": "قلب اللعب"}, "through": {"up": "عالية", "down": "كعب", "left": "ملفوفة", "right": "سريعة"}, "run": {"up": "ستيب أوفر", "down": "سحبة لورا", "left": "لفة 360", "right": "إيلاستيكو"}},
 	"opp": {"shoot": {"up": "كتف", "down": "زحلقة", "left": "قطع جانبي", "right": "قطع وتشتيت"}, "pass": {"up": "اللي فوق", "down": "اللي تحت", "left": "اللي شمال", "right": "اللي يمين"}, "through": {"up": "مصيدة تسلل", "down": "الحارس يخرج", "left": "اقفل الشمال", "right": "اقفل اليمين"}, "run": {"up": "اندفاع", "down": "غطّي ورا", "left": "زميل يضغط", "right": "ضغط جماعي"}}}
 const V4 := {"up": Vector2(0, -1), "down": Vector2(0, 1), "left": Vector2(-1, 0), "right": Vector2(1, 0)}
-const COL := {"run": Color("#ffd21f"), "pass": Color("#e6f2e0"), "shoot": Color("#d8452a"), "through": Color("#0f5a38")}
+const COL := {"run": Color("#ff7a26"), "pass": Color("#e6f2e0"), "shoot": Color("#d8452a"), "through": Color("#0f5a38")}
 var lay := LAY.duplicate(true)
 var thr := 24.0 # طول سحبة المهارة
 var edit := false # تعديل الأماكن
@@ -182,28 +182,30 @@ func soft(p: Vector2, s: String, px: float, c: Color) -> void: # كلام بضل
 	txt(p, s, px, c)
 func _draw() -> void:
 	if not on: return
-	if edit and pick != "": draw_arc(center(pick), radius(pick) * 1.12, 0, TAU, 48, Color("#ffd21f"), 4.0, true)
+	if edit and pick != "": draw_arc(center(pick), radius(pick) * 1.12, 0, TAU, 48, Color("#ff7a26"), 4.0, true)
 	var u := unit()
 	var st = held("stick")
 	var sc: Vector2 = origin if st else center("stick")
 	var sr := radius("stick")
-	draw_circle(sc, sr, Color(0, .06, .03, .26 if st else .16))
-	draw_arc(sc, sr, 0, TAU, 56, Color(1, 1, 1, .5 if st else .28), 1.6 * u, true)
-	draw_circle(sc + stick * sr * .68, sr * .4, Color(1, 1, 1, .5 if st else .26))
-	for k in KEYS:
+	draw_circle(sc, sr, Color(.04, .07, .09, .42 if st else .3))
+	draw_arc(sc, sr, 0, TAU, 56, Color(1, 1, 1, .45 if st else .25), 2.0 * u, true)
+	for d in V4.values(): # أسهم الدراع
+		var tp: Vector2 = sc + d * sr * .8
+		var sd: Vector2 = Vector2(-d.y, d.x) * sr * .09
+		draw_colored_polygon(PackedVector2Array([tp + d * sr * .1, tp + sd, tp - sd]), Color(1, 1, 1, .5 if st else .3))
+	draw_circle(sc + stick * sr * .62, sr * .36, Color("#d9dfe1", .85 if st else .55))
+	draw_arc(sc + stick * sr * .62, sr * .36, 0, TAU, 40, Color(0, 0, 0, .25), 2.0 * u, true)
+	for k in KEYS: # زراير مدورة، حلقة برتقاني للأساسيين
 		var f = held(k) if not edit else null
 		var c := center(k)
-		var r := radius(k) * (.98 if f else .9)
+		var r := radius(k) * (.97 if f else .9)
 		var main: bool = k == "shoot" or k == "run"
-		draw_colored_polygon(hexa(c, r), Color(COL[k], .88) if f else Color(0, .06, .03, .36))
-		var h := hexa(c, r)
-		h.append(h[0])
-		draw_polyline(h, Color(1, 1, 1, .95) if f else (Color(COL[k].lightened(.15), .95) if main else Color(1, 1, 1, .5)), (2.6 if main else 1.6) * u, true)
-		if f and (k == "run" or k == "pass"): txt(c, FACE[sit][k], 17.0 * u, Color("#12301f"))
-		else: soft(c, FACE[sit][k], 17.0 * u, Color.WHITE)
-		if k == "run" and sit == "ball": # تذكير إن المهارات هنا
-			if f: txt(c + Vector2(0, 19 * u), "اسحب: مهارة", 11.0 * u, Color("#12301f"))
-			else: soft(c + Vector2(0, 19 * u), "اسحب: مهارة", 11.0 * u, Color.WHITE)
+		draw_circle(c + Vector2(0, 3 * u), r, Color(0, 0, 0, .22))
+		draw_circle(c, r, Color("#ff7a26", .92) if f else Color(.05, .09, .11, .55))
+		draw_arc(c, r, 0, TAU, 56, Color.WHITE if f else (Color("#ff7a26") if main else Color(1, 1, 1, .45)), (3.2 if main else 2.0) * u, true)
+		if not f: draw_arc(c, r * .84, 0, TAU, 56, Color(1, 1, 1, .08), 1.2 * u, true)
+		soft(c, FACE[sit][k], 18.0 * u, Color.WHITE)
+		if k == "run" and sit == "ball": soft(c + Vector2(0, 19 * u), "اسحب: مهارة", 10.5 * u, Color(1, 1, 1, .85)) # المهارات في زرار الجري
 	if edit: return
 	for k in KEYS: # الأربع اتجاهات حوالين الزر المضغوط، فوق كل حاجة
 		var f = held(k)
@@ -218,9 +220,9 @@ func _draw() -> void:
 				q.x = clampf(q.x, w * .5, size.x - w * .5)
 				q.y = clampf(q.y, 14 * u, size.y - 14 * u)
 				var hot: bool = f.dir == d
-				draw_rect(Rect2(q - Vector2(w * .5, 11 * u), Vector2(w, 22 * u)), Color("#ffd21f") if hot else Color(.02, .16, .1, .88))
-				txt(q, s, 13.0 * u, Color("#12301f") if hot else Color.WHITE)
+				draw_rect(Rect2(q - Vector2(w * .5, 11 * u), Vector2(w, 22 * u)), Color("#ff7a26") if hot else Color(.04, .08, .1, .9))
+				txt(q, s, 13.0 * u, Color.WHITE)
 	if power >= 0:
 		var b := Rect2(size.x * .32, size.y - 140 - 24 * u, size.x * .22, 12 * u)
 		draw_rect(b, Color(0, 0, 0, .55))
-		draw_rect(Rect2(b.position, Vector2(b.size.x * clampf(power, 0, 1), b.size.y)), Color("#ffd21f").lerp(Color("#e5391f"), clampf(power, 0, 1)))
+		draw_rect(Rect2(b.position, Vector2(b.size.x * clampf(power, 0, 1), b.size.y)), Color("#ff7a26").lerp(Color("#e5391f"), clampf(power, 0, 1)))
