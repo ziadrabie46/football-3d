@@ -72,6 +72,7 @@ var modes = Modes.new()
 var chal := 0
 var star = Star.new()
 var tut = null
+var coach := false # طور المدرب: الفريقين بيلعبوا لوحدهم وإنت على الخط
 var alb: Control
 var jt := {} # بداية سحبة الاحتفال
 var fkc = null # كاميرا الضربة الثابتة
@@ -462,6 +463,7 @@ func scr_pre() -> void:
 			kr.add_child(b)
 		kr.add_child(btn("التشكيلة", func(): open_line(w[1]), false, 22))
 		v.add_child(kr)
+	if kind == "car" and coach: v.add_child(para("إنت المدرب: الفريق بيلعب لوحده، وإنت بتغيّر الخطة والسرعة وبتعمل التبديلات.", 21, Color("#ffd21f")))
 	v.add_child(btn("ابدأ الماتش", start, true, 34))
 	v.add_child(btn("رجوع", go.bind("home" if kind == "quick" else kind)))
 func scr_clubs() -> void:
@@ -978,9 +980,12 @@ func start() -> void:
 	var uf := Store.form_of(u)
 	var of := Store.form_of(o)
 	var hst: bool = kind == "net" and not net.guest
-	var m = (NetSim if kind == "net" and net.guest else Sim).new({"sides": [Store.side(u, uf), Store.side(o, of)], "ai": [false, kind != "duo" and not hst], "q": [1.0, 1.0 if kind == "net" else D.DIFF[eco.cur.diff if kind == "eco" else S.set.diff].q], "minute": 5.0 if kind == "net" else S.set.minute * 2 * spd(), "ko": kind in ["cup", "duo"] or (kind == "eco" and eco.cur.get("ko", false)) or (kind == "car" and modes.is_cup()), "wet": wet}.merged({"from": cd.from} if cd.has("from") else {}))
+	var m = (NetSim if kind == "net" and net.guest else Sim).new({"sides": [Store.side(u, uf), Store.side(o, of)], "ai": [coach and kind == "car", kind != "duo" and not hst], "q": [1.0, 1.0 if kind == "net" or (coach and kind == "car") else D.DIFF[eco.cur.diff if kind == "eco" else S.set.diff].q], "minute": 5.0 if kind == "net" else S.set.minute * 2 * spd(), "ko": kind in ["cup", "duo"] or (kind == "eco" and eco.cur.get("ko", false)) or (kind == "car" and modes.is_cup()), "wet": wet}.merged({"from": cd.from} if cd.has("from") else {}))
 	G = {"m": m, "kind": kind, "u": u, "o": o, "home": home, "K": K, "form": uf, "mode": "play", "acc": 0.0, "chg": null, "toast": 0.0, "fa": m.frame(), "fb": m.frame(), "cut": true, "scn": null, "fx": 0.0, "rec": [], "k": 0, "rp": null, "clipped": false, "done": false, "ls": "", "pt": 0, "tries": 0, "cutaway": null, "shot": null, "it": 0.0, "slow": 0.0, "sc": {}, "rs": null, "quiet": 0.0, "sq": [], "lo": null, "nt": 3.0, "ais": 58.0, "cd": cd, "fkn": cd.get("fk", 0), "fok": 0, "fw": -1.0, "fkm": kind == "fk" or cd.has("fk"), "clips": [], "hk": [], "cht": 9.0, "chd": [], "hot": {}, "svs": {}, "ct": {}, "prs": -99.0, "sd": [0.0, "", -99.0], "trail": [false, false], "st": null, "fkt": 0.0, "hurt": null, "sq1": null, "out0": []}
 	if kind in ["quick", "car", "league", "cup", "duo"]: m.hurtR = .055
+	G.coach = coach and kind == "car"
+	G.cspd = 1
+	G.ctk = 0.0
 	if kind == "net":
 		G.rate = 90.0 / 300.0
 		if net.guest: m.net = net
@@ -1150,6 +1155,7 @@ func make_hud() -> void:
 		glass(b)
 		lab.train.add_child(b)
 	hud.add_child(lab.train)
+	coach_bar()
 	lab.train.position = Vector2(20, 14)
 	lab.skip = btn("تخطّي الشرح", func(): tut_end(false), false, 22)
 	glass(lab.skip)
@@ -1823,6 +1829,7 @@ func subs(out := -1) -> void: # نفس رسمة الملعب، والتبديل 
 			subs()))
 	v.add_child(btn("تمام", func():
 		if G.mode == "half": halftime(G.title)
+		elif G.coach: resume()
 		else:
 			G.mode = "play"
 			pause(), true))
@@ -1885,7 +1892,107 @@ func halftime(s: String) -> void:
 		snd.whistle()
 		say("second", null, 2, 1.5), true, 32))
 	if G.kind != "star": v.add_child(btn("تبديلات", subs))
+	if G.coach and not G.get("talk", false): # كلمة المدرب في غرفة اللبس
+		var a: int = G.m.T[0].score
+		var b: int = G.m.T[1].score
+		v.add_child(small("كلمتك للاعيبة في غرفة اللبس"))
+		var r := row([])
+		for q in [["هدوء وتركيز", 0, .05, "اللاعيبة نزلوا هاديين"], ["هجوم يا رجالة!", 1, .02, "نزلوا ناويين يهاجموا"], ["اقفلوا الماتش", -1, .03, "نزلوا يقفلوا ورا"]]:
+			r.add_child(btn(q[0], func():
+				G.talk = true
+				set_sty(q[1])
+				for p in G.m.P: if p.t == 0: p.stam = minf(1.0, p.stam + q[2] + (.03 if (q[1] == 1 and a < b) or (q[1] == -1 and a > b) else 0.0))
+				halftime(G.title)
+				tip(q[3], 2.0), false, 22))
+		v.add_child(r)
 	stats(v)
+func coach_bar() -> void: # شريط المدرب تحت: الخطة والسرعة والتبديلات، ونصيحة المساعد
+	lab.cbar = HBoxContainer.new()
+	lab.cbar.anchor_left = 1.0
+	lab.cbar.anchor_right = 1.0
+	lab.cbar.anchor_top = 1.0
+	lab.cbar.anchor_bottom = 1.0
+	lab.cbar.offset_right = -20
+	lab.cbar.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	lab.cbar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	lab.cbar.offset_bottom = -14
+	lab.cbar.add_theme_constant_override("separation", 8)
+	lab.cst = []
+	for q in [[-1, "دفاع"], [0, "متوازن"], [1, "هجوم"], [2, "ضغط عالي"]]:
+		var b := btn(q[1], func():
+			if not G or G.mode != "play": return
+			set_sty(q[0])
+			say("sty%d" % q[0], null, 1, 1.4)
+			coach_paint(), false, 21)
+		b.custom_minimum_size = Vector2(150 if q[0] == 2 else 118, 56)
+		b.set_meta("v", q[0])
+		lab.cst.append(b)
+		lab.cbar.add_child(b)
+	var sp := btn("السرعة ×1", func():
+		if not G: return
+		G.cspd = {1: 2, 2: 4, 4: 1}[int(G.cspd)]
+		coach_paint(), false, 21)
+	sp.custom_minimum_size = Vector2(156, 56)
+	lab.cspd = sp
+	lab.cbar.add_child(sp)
+	var sb := btn("تبديلات", func():
+		if not G or G.mode != "play": return
+		stop_play("pause")
+		subs(), false, 21)
+	sb.custom_minimum_size = Vector2(120, 56)
+	lab.cbar.add_child(sb)
+	for b in lab.cbar.get_children(): glass(b)
+	var kids: Array = lab.cbar.get_children()
+	kids.reverse()
+	for i in kids.size(): lab.cbar.move_child(kids[i], i) # الدفاع على اليمين
+	hud.add_child(lab.cbar)
+	lab.cbar.visible = false
+	lab.ctip = btn("", func():
+		if not G or G.mode != "play" or not lab.ctip.has_meta("i"): return
+		stop_play("pause")
+		subs(int(lab.ctip.get_meta("i"))), false, 21)
+	glass(lab.ctip)
+	lab.ctip.anchor_left = 1.0
+	lab.ctip.anchor_right = 1.0
+	lab.ctip.anchor_top = 1.0
+	lab.ctip.anchor_bottom = 1.0
+	lab.ctip.offset_right = -20
+	lab.ctip.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	lab.ctip.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	lab.ctip.offset_bottom = -84
+	lab.ctip.visible = false
+	hud.add_child(lab.ctip)
+func coach_paint() -> void:
+	if not G: return
+	for b in lab.cst:
+		var on: bool = int(b.get_meta("v")) == int(G.m.sty[0])
+		var y := Ui.box(Color("#ffd21f") if on else Color(0, .06, .03, .72), 12)
+		for x in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(x, y)
+		for x in ["font_color", "font_hover_color", "font_pressed_color"]: b.add_theme_color_override(x, Color("#10202a") if on else Color.WHITE)
+	lab.cspd.text = "السرعة ×%d" % int(G.cspd)
+func coach_tick(dt: float) -> void: # مساعد المدرب: بيقولك مين تعبان أو مين واخد إنذار
+	G.ctk -= dt
+	if G.ctk > 0: return
+	G.ctk = 1.0
+	coach_paint()
+	var m = G.m
+	var left: int = 5 - m.T[0].subs - G.sq.size()
+	var w = null
+	var why := ""
+	if left > 0 and m.T[0].bench.size():
+		for p in m.P:
+			if p.t != 0 or p.out or G.sq.any(func(q): return q.o == p): continue
+			if p.stam < .42 and (w == null or p.stam < w.stam):
+				w = p
+				why = "تعبان، لياقته %d%%" % int(p.stam * 100)
+		if w == null and m.clock > 50:
+			for p in m.P: if p.t == 0 and not p.out and p.yel > 0 and p.role != "GK" and not G.sq.any(func(q): return q.o == p): 
+				w = p
+				why = "واخد إنذار، ممكن يتطرد"
+	lab.ctip.visible = w != null
+	if w:
+		lab.ctip.text = "المساعد: %s %s\nدوس هنا علشان تغيّره" % [nm(w.p), why]
+		lab.ctip.set_meta("i", m.P.find(w))
 func fulltime() -> void:
 	if G.done: return
 	G.done = true
@@ -2082,7 +2189,8 @@ func _process(dt: float) -> void:
 		G.slow = maxf(0.0, G.slow - dt)
 		if G.kind == "net" and (net.guest or net.stopped()):
 			if net.guest and m.ev.size(): events()
-		else: G.acc = minf(G.acc + dt * (1.0 if G.kind == "net" else spd()) * (.35 if G.slow > 0 else 1.0), .12)
+		else: G.acc = minf(G.acc + dt * (1.0 if G.kind == "net" else spd()) * (.35 if G.slow > 0 else 1.0) * G.cspd, .12 * G.cspd)
+		if G.coach: coach_tick(dt)
 		while G and G.acc >= 1.0 / 60 and G.mode == "play" and not (G.kind == "net" and (net.guest or net.stopped())):
 			G.acc -= 1.0 / 60
 			m.step(1.0 / 60)
@@ -2232,7 +2340,7 @@ func camera(v: PackedFloat32Array, dt: float) -> void:
 		tx = clampf(lerpf(tx, sp.x, .42), sp.x - 24, sp.x + 24)
 		tz = lerpf(tz, sp.z, .42)
 	if foc.is_empty(): foc = {"x": tx, "z": tz, "vx": 0.0, "vz": 0.0, "b": 0.0}
-	var side: bool = S.set.cam == 1 or G.kind == "duo"
+	var side: bool = S.set.cam == 1 or G.kind == "duo" or (G.coach and S.set.cam == 3)
 	var w := 3.4 if side else 3.9
 	var h := minf(dt, .05)
 	for q in [["x", "vx", tx], ["z", "vz", tz]]:
@@ -2297,8 +2405,13 @@ func tag(l: Label, q: Vector3, p) -> void:
 	l.position = view.cam.unproject_position(q) - hud.position - Vector2(l.size.x * .5, l.size.y)
 	l.position.x = clampf(l.position.x, 4, maxf(4, hud.size.x - l.size.x - 4))
 func live_hud(on: bool) -> void: # الأزرار والرادار بيختفوا في الاحتفال والإعادة
-	pad.on = on and G.mode == "play" and not fk.on and not G.get("menu", false)
+	pad.on = on and G.mode == "play" and not fk.on and not G.get("menu", false) and not G.coach
+	lab.cbar.visible = on and G.coach and G.mode == "play"
+	lab.sty.visible = not G.coach
+	if not lab.cbar.visible: lab.ctip.visible = false
 	lab.radar.visible = on and G.kind != "train" and not fk.on
+	lab.radar.anchor_left = .1 if G.coach else .43
+	lab.radar.anchor_right = lab.radar.anchor_left
 	lab.corner.visible = on
 	lab.sc.get_parent().visible = G.kind != "train" and (on or G.mode == "play")
 func replay(dt: float) -> void: # ثلاث زوايا: جانبية، ورا الجون، وبطيئة لازقة في الكورة

@@ -125,6 +125,24 @@ static func robin(n: int, twice: bool) -> Array:
 	if twice:
 		for r in n - 1: R.append(R[r].map(func(f): return [f[1], f[0]]))
 	return R
+func take(c: int, tr: int, s: String) -> void: # تدريب نادي تاني
+	C().c = c
+	M.S.me = c
+	C().trust = tr
+	C().lu.erase(str(c))
+	C().goal = clampi(rank_of(c) + 1, 1, D.CLUBS.size() - 2)
+	news(s)
+	M.st.save()
+	M.go("car")
+func scout(c: int) -> String: # تقرير الكشاف عن الخصم
+	var q: Dictionary = D.CLUBS[c]
+	var l := Store.line(c)
+	var xi: Array = l.xi.map(func(i): return q.squad[i])
+	xi.sort_custom(func(a, b): return Store.ovr(a) > Store.ovr(b))
+	var bits := []
+	for p in xi.slice(0, 3): bits.append(M.nm(p) + (" (" + D.trs(p) + ")" if D.trs(p) != "" else ""))
+	var d := Store.rating(c) - Store.rating(int(C().c))
+	return "تقرير الكشاف: %s بيلعب %s، قوته %d. خطر: %s. %s" % [q.n, l.f, Store.rating(c), "، ".join(PackedStringArray(bits)), "أقوى منك، فكّر تقفل ورا وتلعب على المرتدة." if d >= 3 else ("أضعف منك، هاجم من الأول." if d <= -3 else "ماتش متكافئ.")]
 func rank_of(c: int) -> int:
 	var r := 1
 	for i in D.CLUBS.size(): if Store.rating(i) > Store.rating(c): r += 1
@@ -133,7 +151,6 @@ func new_car(c: int) -> void:
 	leave()
 	M.S.car = {"c": c, "s": 1, "r": 0, "fx": robin(D.CLUBS.size(), D.CLUBS.size() < 12), "res": [], "money": snappedf(22.0 + maxf(0, Store.rating(c) - 76) * 3.2, .1), "trust": 60, "mv": {}, "dev": {}, "inj": {}, "lu": {}, "news": ["أهلًا بيك في %s" % D.CLUBS[c].n], "goal": 0, "gl": {}, "hist": [], "tr": "fit", "cup": null, "kids": []}
 	cup_new()
-	academy()
 	C().goal = clampi(rank_of(c) + 1, 1, D.CLUBS.size() - 2)
 	enter()
 	M.st.save()
@@ -289,7 +306,12 @@ func next_season() -> void:
 	C().gl = {}
 	C().inj = {}
 	cup_new()
-	academy()
+	C().offers = []
+	if ok and pl <= 4: # النجاح بيجيب عروض من أندية أكبر
+		var mine := Store.rating(int(C().c))
+		var up := range(D.CLUBS.size()).filter(func(i): return i != int(C().c) and Store.rating(i) > mine)
+		up.shuffle()
+		C().offers = up.slice(0, 2)
 	C().fx = robin(D.CLUBS.size(), D.CLUBS.size() < 12)
 	for i in 5: deal()
 	news("موسم جديد. جايزة الموسم اللي فات %.1f مليون" % prize)
@@ -349,18 +371,23 @@ func scr_car() -> void:
 	var t: Label = M.text("%s  |  موسم %d" % [me().n, int(C().s)], 30, Color.WHITE, true)
 	v.add_child(M.row([M.crest(int(C().c), 56), t]))
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if C().get("offers", []).size(): # أندية أكبر عايزاك
+		v.add_child(M.para("عروض تدريب جاتلك بعد الموسم الحلو:", 24, YEL))
+		for c in C().offers:
+			v.add_child(M.btn("درّب %s (قوته %d)" % [D.CLUBS[int(c)].n, Store.rating(int(c))], func():
+				C().offers = []
+				take(int(c), 60, "بقيت مدرب %s بعد عرض رسمي" % D.CLUBS[int(c)].n)))
+		v.add_child(M.btn("أفضل مع %s" % me().n, func():
+			C().offers = []
+			C().trust = clampi(int(C().trust) + 5, 0, 100)
+			news("رفضت العروض وكمّلت مع %s، والإدارة فرحانة" % me().n)
+			M.st.save()
+			M.go("car"), false, 22))
 	if int(C().trust) <= 0:
 		v.add_child(M.para("الإدارة استغنت عنك. اختار نادي تاني يكمّل معاك.", 26, YEL))
 		for i in 3:
 			var c: int = (int(C().c) + 3 + i * 5) % D.CLUBS.size()
-			v.add_child(M.btn(D.CLUBS[c].n, func():
-				C().c = c
-				M.S.me = c
-				C().trust = 55
-				C().goal = clampi(rank_of(c) + 1, 1, D.CLUBS.size() - 2)
-				news("بقيت مدرب %s" % D.CLUBS[c].n)
-				M.st.save()
-				M.go("car")))
+			v.add_child(M.btn(D.CLUBS[c].n, func(): take(c, 55, "بقيت مدرب %s" % D.CLUBS[c].n)))
 		v.add_child(M.btn("رجوع", M.go.bind("home")))
 		return
 	v.add_child(M.para("المركز %d من %d  |  المطلوب: المركز %d أو أحسن\nالفلوس %.1f مليون  |  رضا الإدارة %d%%" % [place(), D.CLUBS.size(), int(C().goal), float(C().money), int(C().trust)], 23, YEL))
@@ -372,9 +399,16 @@ func scr_car() -> void:
 	else:
 		var f: Array = tie()
 		v.add_child(M.text(("الكأس، %s: %s ضد %s" % [cup_name(), D.CLUBS[f[0]].n, D.CLUBS[f[1]].n]) if is_cup() else "الجولة %d من %d: %s ضد %s" % [int(C().r) + 1, C().fx.size(), D.CLUBS[f[0]].n, D.CLUBS[f[1]].n], 24, YEL if is_cup() else Color.WHITE, true))
-		v.add_child(M.row([M.btn("العب الماتش", func():
+		var fo: int = f[1] if f[0] == int(C().c) else f[0]
+		v.add_child(M.para(scout(fo), 20, Color.WHITE))
+		v.add_child(M.btn("أدِر الماتش من على الخط", func():
 			M.kind = "car"
-			M.go("pre"), true, 32), M.btn("حاكي النتيجة", func():
+			M.coach = true
+			M.go("pre"), true, 32))
+		v.add_child(M.row([M.btn("العب بنفسك", func():
+			M.kind = "car"
+			M.coach = false
+			M.go("pre"), false, 24), M.btn("حاكي النتيجة", func():
 			fit()
 			var l := Store.line(int(C().c))
 			note = played(sim(f[0], f[1]), l.xi.map(func(i): return me().squad[i].key), [])
@@ -382,7 +416,7 @@ func scr_car() -> void:
 	if note != "": v.add_child(M.para(note, 20, Color.WHITE))
 	note = ""
 	v.add_child(M.row([M.btn("التشكيلة", func(): M.open_line(int(C().c))), M.btn("السوق" if window() else "السوق (مقفول)", M.go.bind("carm")), M.btn("الترتيب", M.go.bind("cart"))]))
-	v.add_child(M.row([M.btn("الأكاديمية", M.go.bind("cara")), M.btn("الكأس", M.go.bind("carc"))]))
+	v.add_child(M.row([M.btn("الكأس", M.go.bind("carc"))]))
 	v.add_child(M.small("تركيز التدريب"))
 	v.add_child(M.tabs(TRN, C().tr, func(x):
 		C().tr = x
