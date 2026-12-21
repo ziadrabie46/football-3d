@@ -46,7 +46,7 @@ func setup() -> void:
 	srv = "https://football-3d-xi.vercel.app"
 	if OS.has_feature("web"):
 		var o := str(JavaScriptBridge.eval("location.hostname+'|'+location.origin"))
-		srv = o.split("|")[1] if o.begins_with("127.") or o.begins_with("localhost") or "vercel.app" in o.split("|")[0] else ""
+		srv = o.split("|")[1] if o.begins_with("127.") or o.begins_with("localhost") or "vercel.app" in o.split("|")[0] else ("https://football-3d-xi.vercel.app" if "itch.zone" in o or "itch.io" in o else "")
 	if OS.get_environment("FB_SRV") != "": srv = OS.get_environment("FB_SRV")
 	if not S.eco is Dictionary: S.eco = {}
 	for c in D.CLUBS.size(): for i in D.CLUBS[c].squad.size(): lib.append(["%d/%d" % [c, i], Store.ovr(D.CLUBS[c].squad[i]), 0])
